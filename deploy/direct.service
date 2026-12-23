@@ -1,0 +1,17 @@
+[Unit]
+Description=Direct Connection (the page of Keel and the ticks of the users' PCs)
+After=network.target
+
+[Service]
+User=deploy
+WorkingDirectory=/home/deploy/direct/live
+Environment=DIRECT_PORT=8798 DIRECT_KEEL=http://127.0.0.1:8795 DIRECT_DATA=/home/deploy/direct/data
+ExecStart=/usr/bin/node server.mjs
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/home/deploy/direct/data
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
