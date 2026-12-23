@@ -115,6 +115,7 @@ dialog::backdrop { background: #050809ce; }
 .dhead { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .row input { width: 18px; height: 18px; accent-color: var(--a); }
+.row input[type=text] { flex: 1; width: auto; height: auto; padding: 7px 10px; }
 kbd { font: 600 11.5px ui-monospace, Consolas, monospace; border: 1px solid currentColor; border-radius: 4px; padding: 1px 6px; }
 code.cmd { display: block; margin: 6px 0 10px; padding: 9px 11px; background: #0d1215; border-radius: 6px; font: 12.5px/1.5 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; user-select: all; }
 #toast { position: fixed; bottom: 48px; left: 50%; transform: translateX(-50%); padding: 10px 18px; background: #b7f2db; color: #10261e; box-shadow: 0 3px 20px #0007; border-radius: 9px; font-size: 14px; max-width: 90vw; z-index: 40; }
@@ -207,6 +208,8 @@ let token = null, account = '', tick = null, on = false, paired = false;
 let handlers = null, archStack = null, sheet = null, retry = 0;
 // The project open here: the stack of Arch named in the address, as Arch keeps it (else the one the PC runs).
 let want = new URLSearchParams(location.hash.slice(1)).get('stack'), projects = [];
+// The Keel stacks of the account, kept by the site; one with no Arch stack is named by #keel=<its id> (part 2).
+let wantKeel = new URLSearchParams(location.hash.slice(1)).get('keel'), keelStacks = [], keelStack = null, archIn = false;
 // The release of the site this page came from, and whether this load of the page asked the PC to renew.
 let siteAt = null, asked = false, askedOf = null, noting;
 let page = 0;
@@ -251,8 +254,10 @@ $('#login').onsubmit = async (e) => {
 };
 function leave(text) {
   token = null;
-  tick = handlers = archStack = sheet = null;
+  tick = handlers = archStack = keelStack = sheet = null;
   projects = [];
+  keelStacks = [];
+  archIn = false;
   $('#main').hidden = true;
   $('#lock').hidden = false;
   $('#login').hidden = false;
@@ -339,12 +344,18 @@ async function readSheet() {
   reading = false;
   draw();
 }
-// The handlers live in Arch, and are read there with the same sign-in.
+// The handlers live in Arch, and are read there with the same sign-in. A Keel stack is opened by its own id, or by the
+// id of the Arch stack it is connected to; with none, the project is an Arch stack, as before.
 async function readArch() {
+  keelStacks = (await send('/direct/stacks').catch(() => null))?.stacks ?? keelStacks;
   try {
-    const { stacks = [] } = await send('/api/session', {});
+    const { name, stacks = [] } = await send('/api/session', {});
+    archIn = !!name;
     projects = stacks;
-    archStack = stacks.find((s) => s.id === want) ?? stacks.find((s) => s.title === (tick?.build ?? 'Keel')) ?? null;
+    keelStack = keelStacks.find((k) => k.id === wantKeel) ?? keelStacks.find((k) => want && k.arch === want) ?? null;
+    archStack = keelStack ? stacks.find((s) => s.id === keelStack.arch) ?? null
+      : stacks.find((s) => s.id === want) ?? stacks.find((s) => s.title === (tick?.build ?? 'Keel')) ?? null;
+    keelStack ??= (archStack && keelStacks.find((k) => k.arch === archStack.id)) || null;
     handlers = archStack ? (await send('/api/handlers', { stack: archStack.id })).list : null;
   } catch { handlers = null; }
   draw();
@@ -357,7 +368,7 @@ function openHere(path, name) {
   window.open(local(path), name, 'popup,width=1000,height=680');
 }
 const openWorker = (w) => openHere('/w/' + encodeURIComponent(w.worker), 'keel-' + w.worker);
-const openArch = () => { location.href = '/arch/' + (archStack ? '#stack=' + encodeURIComponent(archStack.id) : ''); };
+const openArch = () => { location.href = '/arch/' + (archStack ? '#stack=' + encodeURIComponent(archStack.id) : keelStack ? '#keel=' + encodeURIComponent(keelStack.id) : ''); };
 function openSignal(key) {
   if (key === 'verdicts') {
     if (tick?.stack) mem.set('verdicts', tick.stack.verdicts[1]);
@@ -375,7 +386,8 @@ function openGit() {
 // ---- the drawing
 const slots = () => { const kept = mem.get('slots', []); return Array.from({ length: 8 }, (_, i) => kept[i] ?? ORDER[i] ?? ''); };
 // The numbers of the PC are of the build it runs: they show on that project only.
-const ours = () => !tick || !archStack || tick.build === archStack.title;
+const projectName = () => archStack?.title ?? keelStack?.name ?? tick?.build ?? 'Keel';
+const ours = () => !tick || tick.build === projectName();
 const workers = () => (on && ours() ? tick?.workers ?? [] : []);
 const workerOf = (role) => { const own = workers().filter((w) => w.role === role); return own.find((w) => w.state === 'ask') ?? own.find((w) => w.state === 'on') ?? own[0]; };
 const stateWord = (w) => !w ? 'not running' : { on: 'working', ask: 'needs you', idle: 'idle' }[w.state];
@@ -387,7 +399,7 @@ function doing(w) {
 function draw() {
   if ($('#main').hidden) return;
   const t = ours() ? tick : null, stack = t?.stack;
-  $('#project').textContent = (archStack?.title ?? tick?.build ?? 'Keel') + ' ▾';
+  $('#project').textContent = projectName() + ' ▾';
   $('#rev').textContent = stack ? 'r' + stack.revision : '';
   $('#pc').replaceChildren(el('span', { class: 'light ' + (on ? 'good' : 'off') }), on ? ' your PC is connected' : paired ? ' your PC is off' : ' no PC connected');
   $('#connect').hidden = on || paired;
@@ -423,9 +435,10 @@ function drawPanes() {
   picks.forEach((role, i) => {
     const pane = panes[i] ??= newPane(i);
     const w = workerOf(role), text = role ? handlers?.find((h) => h.key === role)?.filled ?? null : '';
+    const why = !archIn ? 'in' : !archStack ? 'none' : handlers ? 'has' : 'off';
     pane.node.className = 'pane ' + role + ' ' + (w?.state ?? '') + (i === page ? ' visible' : '');
-    if (pane.role !== role || pane.text !== text) {
-      Object.assign(pane, { role, text, at: -1 });
+    if (pane.role !== role || pane.text !== text || pane.why !== why) {
+      Object.assign(pane, { role, text, why, at: -1 });
       fill(pane);
     }
     pane.doing.textContent = role ? doing(w) + (w?.window ? ' · context ' + num(w.window) : '') : '';
@@ -462,7 +475,9 @@ function fill(pane) {
   }
   pane.count.textContent = pane.cards.length || '';
   pane.jump.replaceChildren(el('option', { value: '' }, 'Jump to section'), ...pane.cards.map((c, i) => el('option', { value: i }, pane.role[0].toUpperCase() + (i + 1) + ' · ' + c.name)));
-  pane.body.replaceChildren(...(pane.cards.length ? pane.cards : [el('p', { class: 'empty' }, !pane.role ? 'Press Handler to put one here.' : handlers ? 'Arch has no handler named ' + pane.role + ' in this stack.' : 'The handlers are in Arch. Sign in to Arch with the same name and password to see them.')]));
+  pane.body.replaceChildren(...(pane.cards.length ? pane.cards : [pane.role && pane.why === 'none'
+    ? el('p', { class: 'empty' }, 'No Arch project found for this project.', ' ', el('button', { type: 'button', class: 'tiny', onclick: (e) => { e.stopPropagation(); void addArch(); } }, 'Add new'))
+    : el('p', { class: 'empty' }, !pane.role ? 'Press Handler to put one here.' : handlers ? 'Arch has no handler named ' + pane.role + ' in this stack.' : 'The handlers are in Arch. Sign in to Arch with the same name and password to see them.')]));
 }
 function mark(pane, i) {
   pane.cards[pane.at]?.classList.remove('active');
@@ -491,15 +506,60 @@ function more() {
 // ---- the projects: the user's stacks in Arch. Picking one switches this page to it, here; Arch opens on it from here.
 function pickProject(id) {
   want = id;
+  wantKeel = null;
   history.replaceState(null, '', '#stack=' + encodeURIComponent(id));
   $('#dlg').close();
   void readArch();
 }
+// A Keel stack with no Arch stack is named in the address by its own id.
+function pickKeel(id) {
+  want = null;
+  wantKeel = id;
+  history.replaceState(null, '', '#keel=' + encodeURIComponent(id));
+  $('#dlg').close();
+  void readArch();
+}
+// The projects: the Keel stacks, each with the Arch stack it is connected to or none, and the Arch stacks that have no
+// Keel stack yet.
 function projectBox() {
-  box('Projects', ...(projects.length ? projects.map((s) => el('div', { class: 'row' }, el('span', { class: 'key' }, s.title),
-    s.id === archStack?.id ? el('small', {}, 'open here') : el('button', { type: 'button', onclick: () => pickProject(s.id) }, 'Switch')))
-    : [el('p', {}, 'Your projects are your stacks in Arch. Sign in to Arch with the same name and password to see them here.')]),
+  const list = [...keelStacks.map((k) => ({ name: k.name, here: k.id === keelStack?.id, note: k.arch ? '' : 'Keel only', open: () => (k.arch ? pickProject(k.arch) : pickKeel(k.id)) })),
+    ...projects.filter((s) => !keelStacks.some((k) => k.arch === s.id)).map((s) => ({ name: s.title, here: !keelStack && s.id === archStack?.id, note: '', open: () => pickProject(s.id) }))]
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const name = el('input', { type: 'text', maxlength: '80', placeholder: 'Name', 'aria-label': 'Name of the new Keel stack' });
+  box('Projects', ...(list.length ? list.map((p) => el('div', { class: 'row' }, el('span', { class: 'key grow' }, p.name), p.note ? el('small', {}, p.note) : null,
+    p.here ? el('small', {}, 'open here') : el('button', { type: 'button', onclick: p.open }, 'Switch')))
+    : [el('p', {}, 'Your projects are your stacks in Keel and in Arch. Sign in to Arch with the same name and password to see its stacks here.')]),
+  el('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); if (name.value.trim()) void newKeel(name.value); } }, el('span', { class: 'key' }, 'New Keel stack'), name, el('button', { type: 'submit' }, 'Add')),
   el('div', { class: 'row' }, 'This project in Arch', el('button', { type: 'button', onclick: openArch }, 'Open Arch')));
+}
+// A new Keel stack. An Arch stack of the same name that has no Keel stack is connected at once; with none, the page asks
+// "Add new Arch stack also?" and the user stays in Keel either way (OWNER WORDS 12-23 ~12:11).
+async function newKeel(name) {
+  name = name.trim();
+  const same = projects.find((s) => s.title.toLowerCase() === name.toLowerCase() && !keelStacks.some((k) => k.arch === s.id));
+  try {
+    const got = await send('/direct/stacks', { name, ...(same ? { arch: same.id } : {}) });
+    keelStacks = got.stacks;
+    if (same) {
+      toast('Keel stack ' + got.stack.name + ' added, connected to its Arch stack.');
+      return pickProject(same.id);
+    }
+    pickKeel(got.stack.id);
+    if (!archIn) return toast('Keel stack ' + got.stack.name + ' added.');
+    box('Add new Arch stack also?', el('p', {}, 'Keel stack ' + got.stack.name + ' is added. Arch has no stack of that name: add one, connected to it? You stay in Keel.'),
+      el('div', { class: 'row' }, el('button', { type: 'button', onclick: () => $('#dlg').close() }, 'No'), el('button', { type: 'button', class: 'accent', onclick: () => { $('#dlg').close(); void addArch(got.stack); } }, 'Add it')));
+  } catch (error) { toast(error.message); }
+}
+// An Arch stack for this project, connected to its Keel stack; the user stays in Keel. No second password: one account,
+// and the server checks its permission (OWNER WORDS 12-23 ~12:30: "global user account password and permission for 4 also").
+async function addArch(k = keelStack) {
+  const title = k?.name ?? projectName();
+  try {
+    const made = await send('/api/new', { title, stack: (projects.find((s) => s.own) ?? projects[0])?.id });
+    if (k) keelStacks = (await send('/direct/stacks/connect', { id: k.id, arch: made.id })).stacks;
+    toast('Arch stack ' + title + ' added' + (k ? ' and connected' : '') + '. You stay in Keel.');
+    pickProject(made.id);
+  } catch (error) { toast(error.message); }
 }
 
 // ---- the boxes
