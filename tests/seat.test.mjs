@@ -50,6 +50,12 @@ test("the box of a prompt: empty, a suggestion in dim, words not sent, or no box
   assert.equal(boxOf(["Do you want to go on?", "❯ 1. Yes", "  2. No", "Enter to select · Esc to cancel"]), null);
 });
 
+test("the box of a prompt when a window made narrow has cut each rule in two", () => {
+  const wide = "\x1b[37m" + "─".repeat(46), rest = "─".repeat(14) + "\x1b[39m";
+  assert.equal(boxOf(["said", wide, rest, "❯\u00a0\x1b[2mtry: write a test\x1b[0m", wide, rest, "  ? for shortcuts"]), "");
+  assert.equal(boxOf([wide, rest, "❯\u00a0not sent", wide, rest]), "not sent");
+});
+
 test("clear empties the seat and hands it the handler, past a suggestion in dim", async () => {
   await seat("s-good");
   const got = await clear("s-good", handler);
