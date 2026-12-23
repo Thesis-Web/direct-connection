@@ -57,6 +57,15 @@ test("the three ghost tabs are there, and the one to Arch can be turned off", ()
   assert.match(script, /\$\('#archTab'\)\.hidden = mem\.get\('archTab', true\) === false/);
 });
 
+test("on a phone the header keeps its buttons: the revision, the words of the PC and the brand's name give way", () => {
+  const at = page.indexOf("@media (max-width: 600px)");
+  assert.ok(at > 0, "a rule for a phone");
+  const phone = page.slice(at, page.indexOf("\n}", at));
+  assert.match(phone, /#rev, \.brand span \{ display: none; \}/);
+  assert.match(phone, /#pc \{ font-size: 0; \}/);
+  assert.match(phone, /#project \{[^}]*text-overflow: ellipsis/);
+});
+
 test("the window of a worker clears it and hands it a handler, by a button and its key", () => {
   assert.match(local, /'data-key': 'Alt⇧C'[^\n]*'Clear and hand over'/);
   assert.match(local, /post\('clear', \{ worker: arg, handler/);
