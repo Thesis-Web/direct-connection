@@ -121,3 +121,17 @@ test("a log is read here, and what is new is counted until it is opened", async 
   }
   assert.deepEqual(last, [3, 0]);
 });
+
+test("--unit prints a systemd user unit that starts this PC half with the PC, and writes nothing", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { existsSync, readdirSync } = await import("node:fs");
+  const home = folder();
+  const out = spawnSync(process.execPath, [join(import.meta.dirname, "..", "pc", "direct-connection.mjs"), "--unit"], { encoding: "utf8", env: { ...process.env, DIRECT_HOME: join(home, "dc") } });
+  assert.equal(out.status, 0, out.stderr);
+  const script = join(import.meta.dirname, "..", "pc", "direct-connection.mjs");
+  assert.ok(out.stdout.split("\n").includes(`ExecStart="${process.execPath}" "${script}"`), out.stdout);
+  for (const line of ["[Unit]", "[Service]", "Restart=on-failure", "[Install]", "WantedBy=default.target"]) assert.ok(out.stdout.split("\n").includes(line), line);
+  assert.match(out.stdout, /^Environment="PATH=[^"]+"$/m);
+  assert.ok(!existsSync(join(home, "dc")));
+  assert.deepEqual(readdirSync(home), []);
+});
