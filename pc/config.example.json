@@ -5,10 +5,12 @@
   "since": "2026-12-01T00:00:00Z",
   "type": true,
   "repo": "/path/to/the/repo/of/the/build",
+  "start": ["claude", "--name", "{seat}"],
   "seats": [
     {
       "seat": "builder",
-      "role": "builder"
+      "role": "builder",
+      "model": "claude-opus-5-5"
     },
     {
       "seat": "judge",

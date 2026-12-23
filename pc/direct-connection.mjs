@@ -19,6 +19,7 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { connect as dial } from "node:net";
 import { createServer } from "node:http";
+import { clear, start } from "./seat.mjs";
 
 const home = process.env.DIRECT_HOME || join(homedir(), ".config", "direct-connection");
 mkdirSync(home, { recursive: true, mode: 0o700 });
@@ -732,6 +733,12 @@ const ask = async (path, body) => {
   return got;
 };
 let asks = 0;
+function seatOf(worker) {
+  if (!config.type) throw new Error("Prompts are turned off in the config of Direct Connection on this PC.");
+  const own = config.seats.find(({ seat }) => seat === String(worker));
+  if (!own) throw new Error(`${worker} is not a seat of this build.`);
+  return own;
+}
 const posts = {
   type: async ({ worker, text, key: one }) => {
     const got = await type(String(worker), text, one, (asks += 1));
@@ -751,6 +758,13 @@ const posts = {
       set(`signal:${signal}`, { ...own, fresh: 0 });
     }
     return {};
+  },
+  // Clearing a seat and starting one type at the machine: the switch of the
+  // prompts holds them too, and only a seat of this build is reached.
+  clear: async ({ worker, handler }) => seatOf(worker) && clear(String(worker), handler, homedir()),
+  start: async ({ worker }) => {
+    const { model, effort } = seatOf(worker);
+    return start(String(worker), { command: config.start, model, effort });
   },
   who: ({ code }) => ask("who", { code }),
   pair: async ({ code }) => {
@@ -806,6 +820,7 @@ const server = createServer(async (req, res) => {
 // ---- the start
 async function main() {
     set("build", { name: config.build, since: config.since, type: config.type });
+    set("seats", config.seats.map(({ seat, role }) => ({ seat, role })));
     for (const [key, log] of Object.entries(config.logs)) {
         if (log.path && existsSync(dirname(log.path))) {
             onChange(log.path, () => readSignal(key, log));

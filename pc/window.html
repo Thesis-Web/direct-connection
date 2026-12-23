@@ -48,6 +48,10 @@ form { display: flex; gap: 8px; padding: 8px 12px 12px; align-items: flex-end; }
 textarea { flex: 1; height: 44px; resize: none; }
 form button { padding: 11px 16px; }
 #msg { margin: 0; padding: 0 14px 8px; }
+#msg.good { color: var(--a); }
+#hand { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 10px; align-items: center; }
+#hand input { flex: 1; padding: 8px 10px; font: 13px ui-monospace, Consolas, monospace; }
+#hand small { white-space: nowrap; }
 #msg:empty { display: none; }
 .row { display: flex; gap: 12px; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--line); color: #e0e6eb; font-size: 14px; overflow-wrap: anywhere; }
 .row > span:nth-child(2) { flex: 1; }
@@ -178,7 +182,22 @@ if (view === 'w') {
   const go = el('button', { class: 'accent' }, 'Send');
   const form = el('form', { onsubmit: async (e) => { e.preventDefault(); const text = field.value.trim(); if (!text || go.disabled) return; go.disabled = true; if (await type({ text })) field.value = ''; go.disabled = false; field.focus(); } }, field, go);
   const keys = el('div', { id: 'keys' });
-  document.body.append(pre, keys, form, msg);
+  // Clear and hand over: /clear, then one line that points at a handler file (pc/seat.mjs).
+  const file = el('input', { placeholder: 'Handler file on this PC, as ~/keel-build/HANDLER.md', 'aria-label': 'Handler file', value: localStorage.getItem('dc-handler:' + arg) ?? '', onkeydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); closeHand(); } } });
+  const handGo = el('button', { class: 'accent' }, 'Clear and hand over');
+  const hand = el('form', { id: 'hand', hidden: true, onsubmit: async (e) => {
+    e.preventDefault();
+    const handler = file.value.trim();
+    if (!handler || handGo.disabled) return;
+    handGo.disabled = true; msg.className = ''; msg.textContent = 'Clearing ' + arg + '…';
+    try { const { said } = await post('clear', { worker: arg, handler }); localStorage.setItem('dc-handler:' + arg, handler); msg.className = 'good'; msg.textContent = 'Done: ' + said; closeHand(); }
+    catch (er) { msg.className = 'bad'; msg.textContent = 'Not cleared. ' + er.message; }
+    handGo.disabled = false;
+  } }, el('small', {}, 'It types /clear, then: Read the file … whole and do what it says.'), file, handGo, el('button', { type: 'button', onclick: () => closeHand() }, 'Cancel'));
+  const openHand = () => { if (kind !== 'tmux') return; hand.hidden = false; file.focus(); file.select(); };
+  const closeHand = () => { hand.hidden = true; field.focus(); };
+  addEventListener('keydown', (e) => { if (e.altKey && e.shiftKey && e.code === 'KeyC' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); openHand(); } });
+  document.body.append(pre, keys, hand, form, msg);
   let kind = '', wide = 80;
   const fit = () => { if (kind === 'tmux') pre.style.fontSize = Math.min(14, Math.max(8, (pre.clientWidth - 30) / (wide * 0.603))) + 'px'; };
   addEventListener('resize', fit);
@@ -197,7 +216,8 @@ if (view === 'w') {
       kind = w.kind;
       pre.className = kind;
       keys.replaceChildren(el('button', { type: 'button', class: 'tiny', onclick: async () => { try { const { lines } = await post('earlier', { worker: arg }), pen = {}; past.replaceChildren(...lines.map((l) => ansi(l, pen))); if (kind === 'headless') live.replaceChildren(); pre.scrollTop = live.offsetTop - 260; } catch (e) { msg.textContent = e.message; } } }, 'Earlier'),
-        ...(kind === 'tmux' ? [['Esc', 'Escape'], ['↑', 'Up'], ['↓', 'Down'], ['Tab', 'Tab'], ['Enter', 'Enter'], ['1', '1'], ['2', '2'], ['3', '3']].map(([label, key]) => el('button', { type: 'button', class: 'tiny', 'aria-label': 'Key ' + key, onclick: () => type({ key }) }, label)) : []), el('span', { class: 'grow' }), el('small', {}, 'Closing this window does not stop the worker.'));
+        ...(kind === 'tmux' ? [['Esc', 'Escape'], ['↑', 'Up'], ['↓', 'Down'], ['Tab', 'Tab'], ['Enter', 'Enter'], ['1', '1'], ['2', '2'], ['3', '3']].map(([label, key]) => el('button', { type: 'button', class: 'tiny', 'aria-label': 'Key ' + key, onclick: () => type({ key }) }, label)) : []),
+        kind === 'tmux' ? el('button', { type: 'button', class: 'tiny', 'data-key': 'Alt⇧C', title: 'Clear this seat and hand it a handler file', onclick: openHand }, 'Clear and hand over') : null, el('span', { class: 'grow' }), el('small', {}, 'Closing this window does not stop the worker.'));
     }
   };
   field.focus();
@@ -228,12 +248,18 @@ if (view === 'w') {
   post('who', { code }).then(({ account }) => main.replaceChildren(el('h1', {}, 'Connect this PC to ' + account + '?'), el('p', {}, 'The page of Keel will then show which of your workers are at work, on which line, and how many tokens, log entries and verdicts there are. Screens, prompts and logs stay on this PC.'),
     el('button', { class: 'accent', type: 'button', onclick: async () => { try { await post('pair', { code }); main.replaceChildren(el('h1', {}, 'Connected'), el('p', {}, 'You can close this window.')); } catch (e) { main.append(el('p', { class: 'bad' }, e.message)); } } }, 'Connect to ' + account)), (e) => main.replaceChildren(el('p', { class: 'bad' }, e.message)));
 } else {
-  const main = el('main');
-  document.body.append(main);
+  const main = el('main'), note = el('p', { id: 'msg', role: 'status' });
+  document.body.append(main, note);
+  const begin = async (seat) => {
+    note.className = ''; note.textContent = 'Starting ' + seat + '…';
+    try { const { started } = await post('start', { worker: seat }); note.className = 'good'; note.textContent = started ? seat + ' started. Its light comes on when its Claude is up.' : seat + ' has a window already: Claude may have ended in it.'; }
+    catch (e) { note.className = 'bad'; note.textContent = 'Not started. ' + e.message; }
+  };
   paint = () => {
     const site = things.get('site'), by = Object.entries(things.get('tokens')?.by ?? {}).sort(([, a], [, b]) => b.fresh + b.out - a.fresh - a.out);
     $('#state').textContent = site?.on ? 'connected to ' + site.account : 'not connected to the site';
     main.replaceChildren(el('h1', {}, 'Workers'), ...of('worker:').map((w) => el('div', { class: 'row ' + w.role + ' ' + cls(w) }, el('span', { class: 'light' }), el('span', {}, el('a', { href: '/w/' + encodeURIComponent(w.worker) }, w.worker), ' ', word(w) === 'working' ? w.act : w.task ? 'last: ' + w.task : ''), el('small', {}, word(w)))),
+      ...(things.get('seats') ?? []).filter(({ seat }) => !things.has('worker:' + seat)).map(({ seat, role }) => el('div', { class: 'row ' + role }, el('span', { class: 'light' }), el('span', {}, seat, ' ', el('small', {}, 'not running')), el('button', { type: 'button', class: 'tiny', onclick: () => begin(seat) }, 'Start'))),
       el('h1', {}, 'Logs'), ...[...things].filter(([k]) => k.startsWith('signal:')).map(([k, s]) => el('div', { class: 'row' }, el('a', { href: '/log/' + k.slice(7) }, s.label), el('span', {}, String(s.n)), s.fresh ? el('small', { class: 'warn' }, s.fresh + ' new') : null)),
       el('h1', {}, 'Tokens'), el('table', {}, el('tr', {}, ...['Worker', 'New in', 'Out', 'Total', 'Re-read'].map((t) => el('th', {}, t))), ...by.map(([n, t]) => el('tr', { class: t.role }, ...[n, num(t.fresh), num(t.out), num(t.fresh + t.out), num(t.reread)].map((c) => el('td', {}, c))))));
   };
