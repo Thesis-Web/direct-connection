@@ -1,0 +1,13 @@
+{
+  "name": "direct-connection",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The page of a product on the site, and the small server on the user's PC that feeds it.",
+  "engines": { "node": ">=20.11" },
+  "scripts": {
+    "test": "./pack.sh >/dev/null && node --test tests/*.test.mjs",
+    "site": "./pack.sh >/dev/null && node server.mjs",
+    "pc": "node pc/direct-connection.mjs"
+  }
+}

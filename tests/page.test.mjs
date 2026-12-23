@@ -1,0 +1,62 @@
+// The page of Keel (web/keel.html), read as text: it is light, it holds no
+// stream, it keeps no sign-in, it shows its keys, and it looks as Arch looks.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import test from "node:test";
+import { root } from "./help.mjs";
+
+const page = readFileSync(join(root, "web/keel.html"), "utf8");
+const local = readFileSync(join(root, "pc/window.html"), "utf8");
+const script = page.slice(page.indexOf("<script>"));
+
+test("the page is light: one file, under 60 kB, nothing fetched from elsewhere", () => {
+  assert.ok(Buffer.byteLength(page) < 60_000);
+  assert.doesNotMatch(page, /<script[^>]+src=|<link[^>]+href=|@import|https?:\/\/(?!localhost|github\.com)/);
+});
+
+test("the page holds no stream: it asks for the tick and is answered", () => {
+  assert.doesNotMatch(script, /EventSource|WebSocket|setInterval/);
+  assert.match(script, /\/direct\/ticks\?after=/);
+});
+
+test("no screen, prompt or log passes through the site: they open on the PC", () => {
+  assert.match(script, /'http:\/\/localhost:'/);
+  assert.doesNotMatch(script, /api\/panel|\/type'|\/earlier'/);
+});
+
+test("the verdicts are not held: the button goes to Arch", () => {
+  assert.match(script, /key === 'verdicts'[\s\S]{0,200}openArch\(\)/);
+});
+
+test("no sign-in is kept in the browser", () => {
+  const kept = [...script.matchAll(/mem\.set\('([^']+)'/g)].map(([, name]) => name);
+  assert.deepEqual([...new Set(kept)].sort(), ["archTab", "slots", "verdicts"]);
+  assert.doesNotMatch(script, /sessionStorage|document\.cookie|localStorage\.setItem\((?!'keel-' \+ k)/);
+});
+
+test("every key is shown on its button, or in the list of keys", () => {
+  for (const key of ["S", "X", "⇧X", ",", "?", "W", "H"]) assert.ok(page.includes(`'data-key': '${key}'`) || page.includes(`data-key="${key}"`), key);
+  for (const tab of ["Alt<br>⇧A", "Alt<br>⇧G", "<kbd>M</kbd>"]) assert.ok(page.includes(tab), tab);
+  const signals = [...script.matchAll(/\['(\w+)', '(\w+)', '([A-Z])'\]/g)];
+  assert.deepEqual(signals.map(([, key]) => key), ["friction", "diff", "contra", "drift", "judgements", "verdicts", "requests", "questions"]);
+  const letters = signals.map(([, , , letter]) => letter);
+  assert.equal(new Set([...letters, "S", "X", "W", "H", "M", "J", "K"]).size, letters.length + 7, "two things on one key");
+  assert.match(page, /\[data-key\]::after \{ content: attr\(data-key\)/);
+});
+
+test("it looks as Arch looks: its colours, its brand, four panes abreast", () => {
+  for (const mark of ["--bg: #101518", "--a: #a2e9cf", "<b>⌁</b>", "grid-template-columns: repeat(4, minmax(0, 1fr))", "Jump to section"]) {
+    assert.ok(page.includes(mark), mark);
+  }
+  assert.ok(local.includes("--bg: #101518") && local.includes("<b>⌁</b>"));
+});
+
+test("the three ghost tabs are there, and the one to Arch can be turned off", () => {
+  for (const id of ["archTab", "gitTab", "moreTab"]) assert.match(page, new RegExp(`class="gtab" id="${id}"`));
+  assert.match(script, /\$\('#archTab'\)\.hidden = mem\.get\('archTab', true\) === false/);
+});
+
+test("the window on the PC talks to the PC only", () => {
+  assert.doesNotMatch(local, /https?:\/\/|\/direct\//);
+});
