@@ -96,3 +96,22 @@ test("the left tab under Arch is Lab, to the ExNulla Lab at /lab/ (Alt Shift L),
   assert.ok(script.includes("['Alt ⇧L', 'The ExNulla Lab']"));
   assert.match(page, /#labTab \{ top: calc\(50% \+ 112px\);/);
 });
+
+// Owner, 12-23: "tie it to the browser refresh button so when we refresh the browser both the droplet and connected are
+// refreshed. also in the header a message site updated refresh your browser, when the servers need refresh".
+test("a load of the page renews the PC: when it runs another version than the site hands out, the page asks once", () => {
+  assert.match(script, /tick\.version !== got\.pc[\s\S]{0,300}send\('\/direct\/refresh', \{\}\)/);
+  assert.equal(script.match(/\/direct\/refresh/g).length, 1);
+  assert.ok(script.includes("'Your PC is updating…'"));
+  assert.match(script, /cannot renew itself/);
+});
+
+test("when the site was renewed after the page loaded, the header says so, and a press reloads", () => {
+  assert.match(page, /<button id="news" type="button" hidden>Site updated · refresh your browser<\/button>/);
+  assert.match(script, /got\.site !== siteAt/);
+  assert.match(script, /\$\('#news'\)\.onclick = \(\) => location\.reload\(\)/);
+});
+
+test("a restart of the site does not send the page to the door: it signs in to the site again with the sign-in it holds", () => {
+  assert.match(script, /error\.status === 401[\s\S]{0,160}send\('\/direct\/in', \{ token \}\)/);
+});

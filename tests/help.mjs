@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 export const root = join(import.meta.dirname, "..");
 export const folder = () => mkdtempSync(join(tmpdir(), "direct-test-"));
@@ -28,9 +28,9 @@ export async function call(url, { method = "GET", body, headers = {} } = {}) {
   } catch {}
   return { status: res.status, json, text, headers: res.headers };
 }
-// Starts a part and waits until it answers on its port.
+// Starts a part (a path in the repo, or a whole path) and waits until it answers on its port.
 export async function run(t, file, args, env, port) {
-  const child = spawn(process.execPath, [join(root, file), ...args], { env: { ...process.env, ...env }, stdio: "pipe" });
+  const child = spawn(process.execPath, [isAbsolute(file) ? file : join(root, file), ...args], { env: { ...process.env, ...env }, stdio: "pipe" });
   let said = "";
   child.stdout.on("data", (chunk) => (said += chunk));
   child.stderr.on("data", (chunk) => (said += chunk));

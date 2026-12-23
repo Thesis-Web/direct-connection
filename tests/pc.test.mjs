@@ -6,6 +6,7 @@ import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { join } from "node:path";
 import test from "node:test";
+import { codeOf, versionOf } from "../pc/version.mjs";
 import { call, folder, freePort, run } from "./help.mjs";
 
 // The status of a call that names another host: fetch does not let a host be named.
@@ -94,8 +95,9 @@ test("the tick holds lights and counts, and no text of a log, a screen or a prom
   await call(`${at}/api/pair`, { method: "POST", body: { code: "c1" }, headers: own });
   const [first] = await ticks();
   assert.equal(first.key, "Bearer the-key-of-this-pc");
-  assert.deepEqual(Object.keys(first.body).sort(), ["build", "git", "port", "reread", "signals", "stack", "tokens", "workers", "working"]);
+  assert.deepEqual(Object.keys(first.body).sort(), ["build", "git", "port", "reread", "signals", "stack", "tokens", "version", "workers", "working"]);
   assert.equal(first.body.build, "Try");
+  assert.equal(first.body.version, versionOf(codeOf(join(import.meta.dirname, "..", "pc"))));
   assert.deepEqual(first.body.signals.friction, [2, 0]);
   assert.ok(!JSON.stringify(first.body).includes("SECRET-TEXT"));
   for (const worker of first.body.workers) {

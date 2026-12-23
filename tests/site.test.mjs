@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import test from "node:test";
-import { call, folder, freePort, run } from "./help.mjs";
+import { codeOf, unpack, versionOf } from "../pc/version.mjs";
+import { call, folder, freePort, root, run } from "./help.mjs";
 
 const OWNER = "owner-token-0123456789abcdef";
 const WORKER = "worker-token-0123456789abcde";
@@ -161,4 +162,28 @@ test("there is no way from the site to a PC", async (t) => {
   for (const path of ["type", "watch", "earlier", "screen", "prompt"]) {
     assert.equal((await call(`${at}/${path}`, { method: "POST", body: {}, headers: { cookie } })).status, 404, path);
   }
+});
+
+// Owner, 12-23: "when we refresh the browser both the droplet and connected are refreshed... also in the header a message
+// site updated refresh your browser, when the servers need refresh".
+test("the ticks name the release of the site and the version of the PC half it hands out, the version of the download", async (t) => {
+  const { at, signIn } = await site(t);
+  const { cookie } = await signIn();
+  const got = (await call(`${at}/ticks`, { headers: { cookie } })).json;
+  assert.match(got.site, /^[0-9a-f]{12,}$/);
+  assert.equal(got.pc, versionOf(codeOf(join(root, "pc"))));
+  const pack = Buffer.from(await (await fetch(`${at}/direct-connection.tgz`)).arrayBuffer());
+  assert.equal(versionOf(unpack(pack)), got.pc);
+});
+
+test("a load of the page asks the PC to renew: the next answer to its tick names the version, once", async (t) => {
+  const { at, signIn, connect } = await site(t);
+  const { cookie } = await signIn();
+  const { key } = await connect(cookie);
+  assert.deepEqual((await ping(at, key, { n: 1 })).json, {});
+  assert.equal((await call(`${at}/refresh`, { method: "POST", body: {} })).status, 401);
+  assert.equal((await call(`${at}/refresh`, { method: "POST", body: {}, headers: { cookie } })).status, 200);
+  const { pc } = (await call(`${at}/ticks`, { headers: { cookie } })).json;
+  assert.deepEqual((await ping(at, key, { n: 1 })).json, { renew: pc });
+  assert.deepEqual((await ping(at, key, { n: 1 })).json, {});
 });
