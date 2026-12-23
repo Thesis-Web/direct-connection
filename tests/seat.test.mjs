@@ -129,7 +129,7 @@ test("from the window on the PC: its own page only, a seat of its config only", 
   await run(t, "pc/direct-connection.mjs", [], { DIRECT_HOME: dir, XDG_RUNTIME_DIR: dir }, port);
   const at = `http://localhost:${port}`;
   const post = (path, body, origin = at) => call(`${at}/api/${path}`, { method: "POST", body, headers: origin ? { origin } : {} });
-  for (const origin of ["https://exnulla.com", undefined]) {
+  for (const origin of ["https://exnulla.com", null]) {
     assert.equal((await post("clear", { worker: "s-http", handler }, origin)).status, 403);
     assert.equal((await post("start", { worker: "s-http" }, origin)).status, 403);
   }
