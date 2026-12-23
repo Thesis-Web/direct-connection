@@ -161,7 +161,7 @@ code.cmd { display: block; margin: 6px 0 10px; padding: 9px 11px; background: #0
 <p id="loginError" class="warn" role="alert"></p><button class="accent" id="go">Sign in</button></form>
 <a id="home2" href="/" style="color:#a7b0c7;font-size:14px">Back to ExNulla</a></div></section>
 <main id="main" hidden>
-<header><a id="home" href="/">ExNulla</a><div class="brand"><b>⌁</b><span>Keel</span></div><button id="project" type="button" title="Open the stack in Arch"></button><small id="rev"></small><small id="pc" role="status"></small><small id="note" class="warn" role="status"></small><button id="news" type="button" hidden>Site updated · refresh your browser</button><div class="grow"></div>
+<header><a id="home" href="/">ExNulla</a><div class="brand"><b>⌁</b><span>Keel</span></div><button id="project" type="button" title="Projects" aria-haspopup="dialog"></button><small id="rev"></small><small id="pc" role="status"></small><small id="note" class="warn" role="status"></small><button id="news" type="button" hidden>Site updated · refresh your browser</button><div class="grow"></div>
 <button id="connect" class="accent" type="button" hidden>Connect this PC</button>
 <button id="start" type="button" data-key="S">Start</button><button id="stop" type="button" data-key="X">Stop</button><button id="stopNow" class="wide" type="button" data-key="⇧X">Stop now</button>
 <button id="settings" class="wide" type="button" data-key=",">Settings</button><button id="menu" type="button" data-key="?" aria-label="Menu and keys">☰</button></header>
@@ -205,6 +205,8 @@ const mem = {
 // The sign-in of Keel, in memory only; a reload gets it back by a cookie no script can read.
 let token = null, account = '', tick = null, on = false, paired = false;
 let handlers = null, archStack = null, sheet = null, retry = 0;
+// The project open here: the stack of Arch named in the address, as Arch keeps it (else the one the PC runs).
+let want = new URLSearchParams(location.hash.slice(1)).get('stack'), projects = [];
 // The release of the site this page came from, and whether this load of the page asked the PC to renew.
 let siteAt = null, asked = false, askedOf = null, noting;
 let page = 0;
@@ -250,6 +252,7 @@ $('#login').onsubmit = async (e) => {
 function leave(text) {
   token = null;
   tick = handlers = archStack = sheet = null;
+  projects = [];
   $('#main').hidden = true;
   $('#lock').hidden = false;
   $('#login').hidden = false;
@@ -340,8 +343,8 @@ async function readSheet() {
 async function readArch() {
   try {
     const { stacks = [] } = await send('/api/session', {});
-    const title = tick?.build ?? 'Keel';
-    archStack = stacks.find((s) => s.title === title) ?? null;
+    projects = stacks;
+    archStack = stacks.find((s) => s.id === want) ?? stacks.find((s) => s.title === (tick?.build ?? 'Keel')) ?? null;
     handlers = archStack ? (await send('/api/handlers', { stack: archStack.id })).list : null;
   } catch { handlers = null; }
   draw();
@@ -371,7 +374,9 @@ function openGit() {
 
 // ---- the drawing
 const slots = () => { const kept = mem.get('slots', []); return Array.from({ length: 8 }, (_, i) => kept[i] ?? ORDER[i] ?? ''); };
-const workers = () => (on ? tick?.workers ?? [] : []);
+// The numbers of the PC are of the build it runs: they show on that project only.
+const ours = () => !tick || !archStack || tick.build === archStack.title;
+const workers = () => (on && ours() ? tick?.workers ?? [] : []);
 const workerOf = (role) => { const own = workers().filter((w) => w.role === role); return own.find((w) => w.state === 'ask') ?? own.find((w) => w.state === 'on') ?? own[0]; };
 const stateWord = (w) => !w ? 'not running' : { on: 'working', ask: 'needs you', idle: 'idle' }[w.state];
 function doing(w) {
@@ -381,8 +386,8 @@ function doing(w) {
 }
 function draw() {
   if ($('#main').hidden) return;
-  const t = tick, stack = t?.stack;
-  $('#project').textContent = (t?.build ?? 'Keel') + ' ▾';
+  const t = ours() ? tick : null, stack = t?.stack;
+  $('#project').textContent = (archStack?.title ?? tick?.build ?? 'Keel') + ' ▾';
   $('#rev').textContent = stack ? 'r' + stack.revision : '';
   $('#pc').replaceChildren(el('span', { class: 'light ' + (on ? 'good' : 'off') }), on ? ' your PC is connected' : paired ? ' your PC is off' : ' no PC connected');
   $('#connect').hidden = on || paired;
@@ -397,7 +402,7 @@ function draw() {
     stat('Working on', el('strong', {}, at ? 'section ' + sect + ', ' + at[0] : 'nothing')),
     stat('Tokens', el('strong', {}, num(Object.values(t.tokens).reduce((a, b) => a + b, 0)))),
     ...ORDER.filter((r) => t.tokens[r]).map((r) => el('span', { class: r }, el('i', {}, r + ' '), el('strong', {}, num(t.tokens[r])))),
-  ].filter(Boolean) : [el('span', {}, 'The numbers of the build come from your PC, by Direct Connection.')]));
+  ].filter(Boolean) : [el('span', {}, tick ? 'Your PC runs ' + tick.build + '. Its numbers show on that project.' : 'The numbers of the build come from your PC, by Direct Connection.')]));
   $('#tools').replaceChildren(...SIGNALS.map(([key, label, k]) => {
     const [n, fresh] = key === 'verdicts' ? [stack?.verdicts[0] ?? 0, stack && stack.verdicts[1] > mem.get('verdicts', '') ? 1 : 0]
       : key === 'questions' ? [(t?.signals[key]?.[0] ?? 0) + workers().filter((w) => w.state === 'ask').length, workers().filter((w) => w.state === 'ask').length]
@@ -406,7 +411,7 @@ function draw() {
   }));
   $('#agents').replaceChildren(...(workers().length ? workers().slice().sort((a, b) => ORDER.indexOf(a.role) - ORDER.indexOf(b.role)).map((w) =>
     el('button', { type: 'button', class: w.role + ' ' + w.state, title: 'Open the window of ' + w.worker, onclick: () => openWorker(w) }, el('span', { class: 'light' }), w.worker, el('small', {}, doing(w))))
-    : [el('small', {}, on ? 'No worker is running.' : 'The workers show here when your PC is connected.')]));
+    : [el('small', {}, on && !ours() ? 'No worker of this project runs on your PC.' : on ? 'No worker is running.' : 'The workers show here when your PC is connected.')]));
   drawPanes();
   $('#info').textContent = account + ' · ' + (slots()[page] ? cap(slots()[page]) : 'Empty') + ' ' + (page + 1) + ' of ' + ($('#gridB').hidden ? 4 : 8);
 }
@@ -483,6 +488,20 @@ function more() {
   show(open ? 4 : Math.min(page, 3));
 }
 
+// ---- the projects: the user's stacks in Arch. Picking one switches this page to it, here; Arch opens on it from here.
+function pickProject(id) {
+  want = id;
+  history.replaceState(null, '', '#stack=' + encodeURIComponent(id));
+  $('#dlg').close();
+  void readArch();
+}
+function projectBox() {
+  box('Projects', ...(projects.length ? projects.map((s) => el('div', { class: 'row' }, el('span', { class: 'key' }, s.title),
+    s.id === archStack?.id ? el('small', {}, 'open here') : el('button', { type: 'button', onclick: () => pickProject(s.id) }, 'Switch')))
+    : [el('p', {}, 'Your projects are your stacks in Arch. Sign in to Arch with the same name and password to see them here.')]),
+  el('div', { class: 'row' }, 'This project in Arch', el('button', { type: 'button', onclick: openArch }, 'Open Arch')));
+}
+
 // ---- the boxes
 function box(title, ...kids) {
   const d = $('#dlg');
@@ -522,7 +541,7 @@ function settingsBox() {
     el('div', { class: 'row' }, 'Agents, levels and flows', el('button', { type: 'button', onclick: fullBox }, 'Open')),
     el('div', { class: 'row' }, paired ? 'A PC is connected to this account' : 'No PC is connected to this account', el('span', {}, el('button', { type: 'button', onclick: connectBox }, 'Connect a PC'), ' ', paired ? el('button', { type: 'button', onclick: async () => { await send('/direct/forget', {}).catch((e) => toast(e.message)); $('#dlg').close(); } }, 'Disconnect') : null)));
 }
-const KEYS = [['1 to 8, ← →', 'Pick a handler'], ['J K, ↑ ↓', 'Next and previous part'], ['W', "Open the worker's window"], ['H', 'Put another handler in this place'], ['M', 'More or fewer handlers'], ['Alt ⇧A', 'Arch'], ['Alt ⇧G', 'Git'], ['Alt ⇧E', 'ExNulla'], ['Alt ⇧S', 'The ExNulla site'], ['Alt ⇧L', 'The ExNulla Lab'], ...SIGNALS.map(([, label, k]) => [k, label]), ['S', 'Start a build'], ['X', 'Stop after this turn'], ['⇧X', 'Stop now'], [',', 'Settings'], ['?', 'This list']];
+const KEYS = [['P', 'Projects'], ['1 to 8, ← →', 'Pick a handler'], ['J K, ↑ ↓', 'Next and previous part'], ['W', "Open the worker's window"], ['H', 'Put another handler in this place'], ['M', 'More or fewer handlers'], ['Alt ⇧A', 'Arch'], ['Alt ⇧G', 'Git'], ['Alt ⇧E', 'ExNulla'], ['Alt ⇧S', 'The ExNulla site'], ['Alt ⇧L', 'The ExNulla Lab'], ...SIGNALS.map(([, label, k]) => [k, label]), ['S', 'Start a build'], ['X', 'Stop after this turn'], ['⇧X', 'Stop now'], [',', 'Settings'], ['?', 'This list']];
 function menuBox() {
   box('Menu', el('div', { class: 'row' }, 'Signed in as ' + account, el('span', {}, el('button', { type: 'button', onclick: settingsBox }, 'Settings'), ' ', el('button', { type: 'button', onclick: signOut }, 'Sign out'))),
     el('div', { class: 'row' }, 'Stop now', el('button', { type: 'button', onclick: () => { $('#dlg').close(); stopNow(); } }, 'Stop now')),
@@ -552,7 +571,8 @@ $('#stopNow').onclick = stopNow;
 $('#settings').onclick = settingsBox;
 $('#menu').onclick = menuBox;
 $('#connect').onclick = connectBox;
-$('#project').onclick = $('#archTab').onclick = openArch;
+$('#project').onclick = projectBox;
+$('#archTab').onclick = openArch;
 $('#gitTab').onclick = openGit;
 $('#moreTab').onclick = more;
 $('#news').onclick = () => location.reload();
@@ -571,7 +591,7 @@ document.addEventListener('keydown', (e) => {
   const run = /^[1-8]$/.test(k) ? () => { if (k > 4 && $('#gridB').hidden) more(); show(k - 1); } : signal ? () => openSignal(signal[0]) : {
     ArrowLeft: () => show(page - 1), ArrowRight: () => show(page + 1), j: () => step(1), ArrowDown: () => step(1), k: () => step(-1), ArrowUp: () => step(-1),
     w: () => { const w = workerOf(slots()[page]); w ? openWorker(w) : toast('No worker of this handler is running.'); }, h: () => pickBox(page), m: more,
-    s: start, x: e.shiftKey ? stopNow : stop, ',': settingsBox, '?': menuBox,
+    s: start, x: e.shiftKey ? stopNow : stop, ',': settingsBox, '?': menuBox, p: projectBox,
   }[k];
   if (!run || e.repeat && !/^(j|k|Arrow)/.test(k)) return;
   e.preventDefault();
