@@ -10,22 +10,23 @@ import { call, folder, freePort, root, run } from "./help.mjs";
 
 const OWNER = "owner-token-0123456789abcdef";
 const WORKER = "worker-token-0123456789abcde";
-// A Keel that knows two tokens: the owner's of the account acme, and a worker's.
+const OTHER = "other-owner-token-0123456789ab";
+// A Keel that knows three tokens: the owner's of the account acme, a worker's, and the owner's of the account bolt.
 async function site(t) {
   const keelPort = await freePort();
   const keel = createServer((req, res) => {
     const token = (req.headers.authorization ?? "").slice(7);
-    const status = req.url !== "/keel/api/settings" ? 404 : token === OWNER ? 200 : token === WORKER ? 403 : 401;
+    const status = req.url !== "/keel/api/settings" ? 404 : token === OWNER || token === OTHER ? 200 : token === WORKER ? 403 : 401;
     res.writeHead(status, { "content-type": "application/json" });
-    res.end(JSON.stringify(status === 200 ? { signIns: [{ account: "acme", name: "ann" }] } : { error: "no" }));
+    res.end(JSON.stringify(status === 200 ? { signIns: [{ account: token === OTHER ? "bolt" : "acme", name: "ann" }] } : { error: "no" }));
   }).listen(keelPort, "127.0.0.1");
   t.after(() => keel.close());
   const port = await freePort();
   const data = folder();
   await run(t, "server.mjs", [], { DIRECT_PORT: String(port), DIRECT_KEEL: `http://127.0.0.1:${keelPort}`, DIRECT_DATA: data }, port);
   const at = `http://127.0.0.1:${port}/direct`;
-  const signIn = async () => {
-    const got = await call(`${at}/in`, { method: "POST", body: { token: OWNER } });
+  const signIn = async (token = OWNER) => {
+    const got = await call(`${at}/in`, { method: "POST", body: { token } });
     return { got, cookie: (got.headers.get("set-cookie") ?? "").split(";")[0] };
   };
   const connect = async (cookie) => {
@@ -186,4 +187,76 @@ test("a load of the page asks the PC to renew: the next answer to its tick names
   const { pc } = (await call(`${at}/ticks`, { headers: { cookie } })).json;
   assert.deepEqual((await ping(at, key, { n: 1 })).json, { renew: pc });
   assert.deepEqual((await ping(at, key, { n: 1 })).json, {});
+});
+
+// Keel stacks (JOB-PROJECTS part 2). OWNER WORDS 12-23 ~12:11: "in the keel drop down I should be able to 'new Keel
+// stack' this stack would be indepentant of the arch until an arch stack was connected"; 12:21: "yes on the dircect
+// connection". Kept here, per account: a name, and the Arch stack it is connected to or none.
+const stacks = (at, cookie, body) => call(`${at}/stacks`, body === undefined ? { headers: { cookie } } : { method: "POST", body, headers: { cookie } });
+const connectStack = (at, cookie, body) => call(`${at}/stacks/connect`, { method: "POST", body, headers: { cookie } });
+
+test("Keel stacks: nothing without the sign-in", async (t) => {
+  const { at } = await site(t);
+  assert.equal((await call(`${at}/stacks`)).status, 401);
+  assert.equal((await call(`${at}/stacks`, { method: "POST", body: { name: "Mill" } })).status, 401);
+  assert.equal((await call(`${at}/stacks/connect`, { method: "POST", body: { id: "k-x", arch: "a" } })).status, 401);
+});
+
+test("a new Keel stack is kept for its account, with no Arch stack until one is connected", async (t) => {
+  const { at, data, signIn } = await site(t);
+  const { cookie } = await signIn();
+  assert.deepEqual((await stacks(at, cookie)).json, { stacks: [] });
+  const made = await stacks(at, cookie, { name: "  Mill  " });
+  assert.equal(made.status, 200);
+  const { stack } = made.json;
+  assert.match(stack.id, /^k-[\w-]{8,}$/);
+  assert.equal(stack.name, "Mill");
+  assert.equal(stack.arch, null);
+  assert.deepEqual((await stacks(at, cookie)).json.stacks, [stack]);
+  const kept = JSON.parse(readFileSync(join(data, "stacks.json"), "utf8"));
+  assert.deepEqual(kept.acme.map((s) => s.name), ["Mill"]);
+  const other = await signIn(OTHER);
+  assert.deepEqual((await stacks(at, other.cookie)).json, { stacks: [] });
+});
+
+test("two Keel stacks of one account may not share a name; two accounts may", async (t) => {
+  const { at, signIn } = await site(t);
+  const { cookie } = await signIn();
+  assert.equal((await stacks(at, cookie, { name: "Mill" })).status, 200);
+  const again = await stacks(at, cookie, { name: "mill" });
+  assert.equal(again.status, 409);
+  assert.match(again.json.error, /already/);
+  assert.equal((await stacks(at, (await signIn(OTHER)).cookie, { name: "Mill" })).status, 200);
+});
+
+test("a name that is empty, too long, or holds control characters is refused", async (t) => {
+  const { at, signIn } = await site(t);
+  const { cookie } = await signIn();
+  for (const name of ["", "   ", "x".repeat(81), "a\nb", 7, null]) assert.equal((await stacks(at, cookie, { name })).status, 400, JSON.stringify(name));
+  assert.deepEqual((await stacks(at, cookie)).json.stacks, []);
+});
+
+test("a Keel stack is connected to an Arch stack, and one Arch stack to one Keel stack only", async (t) => {
+  const { at, signIn } = await site(t);
+  const { cookie } = await signIn();
+  const mill = (await stacks(at, cookie, { name: "Mill" })).json.stack;
+  const kiln = (await stacks(at, cookie, { name: "Kiln" })).json.stack;
+  const linked = await connectStack(at, cookie, { id: mill.id, arch: "arch-mill-1" });
+  assert.equal(linked.status, 200);
+  assert.equal(linked.json.stacks.find((s) => s.id === mill.id).arch, "arch-mill-1");
+  assert.equal((await connectStack(at, cookie, { id: kiln.id, arch: "arch-mill-1" })).status, 409);
+  assert.equal((await connectStack(at, cookie, { id: "k-made-up", arch: "arch-x" })).status, 404);
+  assert.equal((await connectStack(at, cookie, { id: kiln.id, arch: "no spaces/here" })).status, 400);
+  const other = (await signIn(OTHER)).cookie;
+  assert.equal((await connectStack(at, other, { id: mill.id, arch: "arch-y" })).status, 404);
+  const off = await connectStack(at, cookie, { id: mill.id, arch: null });
+  assert.equal(off.json.stacks.find((s) => s.id === mill.id).arch, null);
+});
+
+test("a Keel stack made beside a new Arch stack is connected to it at once", async (t) => {
+  const { at, signIn } = await site(t);
+  const { cookie } = await signIn();
+  const made = await stacks(at, cookie, { name: "Mill", arch: "arch-mill-1" });
+  assert.equal(made.json.stack.arch, "arch-mill-1");
+  assert.equal((await stacks(at, cookie, { name: "Mill two", arch: "arch-mill-1" })).status, 409);
 });
