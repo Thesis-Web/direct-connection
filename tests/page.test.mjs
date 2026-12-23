@@ -140,7 +140,46 @@ test("the dropdown top left switches the project in place, and does not go to Ar
   assert.match(script, /\$\('#archTab'\)\.onclick = openArch;/);
 });
 
+// Mended for part 2: a Keel stack with no Arch stack is a project too, so "the project the PC runs" is matched by the
+// name of the project (the Arch stack's title, else the Keel stack's name), not only by an Arch stack.
 test("the numbers of the PC show only on the project the PC runs", () => {
-  assert.match(script, /const ours = \(\) => !tick \|\| !archStack \|\| tick\.build === archStack\.title;/);
+  assert.match(script, /const ours = \(\) => !tick \|\| tick\.build === projectName\(\);/);
   assert.ok(script.includes("'Your PC runs '"));
+});
+
+// Part 2. OWNER WORDS 12-23 ~12:11: "in the keel drop down I should be able to "new Keel stack" this stack would be
+// indepentant of the arch until an arch stack was connected. On a new Keel or New arch stack a question should be asked
+// if the other doesn't have a project for that project ... "Add new arch stack also?" onclick the project is added but
+// the user is not taken away from the web app they are on"; "if I switch to a project with no ARCH the keel should switch
+// and arch would be a blank project (with a "No Arch project found for this project Add new?""; 12:21 and ~12:30: one
+// account, one password, the server checks its permission ("global user account password and permission for 4 also").
+const fn = (name) => script.slice(script.indexOf(`function ${name}(`), script.indexOf("\n}\n", script.indexOf(`function ${name}(`)));
+
+test("the Keel stacks are read from the site; one with no Arch stack is named in the address by its own id", () => {
+  assert.match(script, /send\('\/direct\/stacks'\)/);
+  assert.match(script, /get\('keel'\)/);
+  assert.match(fn("pickKeel"), /history\.replaceState\(null, '', '#keel=' \+ encodeURIComponent\(id\)\)/);
+  assert.match(fn("pickProject"), /wantKeel = null/);
+});
+
+test("the dropdown has New Keel stack; with no Arch stack of its name it asks \"Add new Arch stack also?\", and stays in Keel", () => {
+  assert.ok(script.includes("'New Keel stack'"));
+  assert.match(fn("newKeel"), /send\('\/direct\/stacks', \{ name/);
+  assert.match(fn("newKeel"), /'Add new Arch stack also\?'/);
+  for (const name of ["newKeel", "addArch"]) assert.doesNotMatch(fn(name), /location\.href|openArch/, name);
+});
+
+test("a project with no Arch stack says so in its panes, and Add new makes one with no second password", () => {
+  assert.ok(script.includes("'No Arch project found for this project.'"));
+  assert.match(fn("addArch"), /send\('\/api\/new', \{ title/);
+  assert.match(fn("addArch"), /send\('\/direct\/stacks\/connect', \{ id/);
+  assert.doesNotMatch(fn("addArch"), /password|prompt\(/);
+});
+
+test("a pane says again why it is empty when the reason changes, not only when its handler does", () => {
+  assert.match(fn("drawPanes"), /pane\.why !== why/);
+});
+
+test("the Arch tab on a Keel stack with no Arch stack opens Arch on it, by its id", () => {
+  assert.match(script, /const openArch = \(\) => \{[^\n]*'#keel=' \+ encodeURIComponent\(keelStack\.id\)/);
 });
