@@ -12,8 +12,19 @@ user's PC stays on it.
   a box for a prompt, and the logs. To the site it sends the tick: which lights
   are on, on which line, and counts.
 
-The site can send a PC nothing. Screens, prompts and log texts never reach it.
-Verdicts and handlers are read by the page from Arch; they are not held here.
+Screens, prompts and log texts never reach the site. The site tells a PC one
+thing, in the answer to its tick: the version to renew to. Verdicts and
+handlers are read by the page from Arch; they are not held here.
+
+A refresh of the browser refreshes the PC too. When the page loads and the PC
+runs another version than the site hands out, the page asks once; the PC hears
+it in the answer to its next tick (within half a minute), takes the package
+from the site, checks it against that version, and starts itself again. Run
+from a git checkout it is never written over: it starts again on its own files.
+The process you started (in a tmux pane, a shell, or by systemd) keeps running
+and starts the half anew, so nothing is needed on the PC. When the site itself
+was renewed after the page loaded, the header says "Site updated · refresh your
+browser". The header also says "Your PC is updating…" while the PC renews.
 
     npm test                         # the tests, as the CI runs them
     node pc/direct-connection.mjs    # on the PC; config in ~/.config/direct-connection/config.json

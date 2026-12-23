@@ -4,15 +4,16 @@
 // the build, the git), and serves it here, on localhost: the screens of the
 // workers, the prompts typed to them and the texts of the logs never leave
 // this machine. To the site it sends one small thing, the tick: which lights
-// are on, on which line of the spec, and counts. The site can send it nothing:
-// it only answers a tick, so nobody on the web can type to a worker.
+// are on, on which line of the spec, and counts. The site tells it one thing,
+// in the answer to a tick: the version to renew to, when a page was loaded. So
+// nobody on the web can type to a worker.
 //
 //   node direct-connection.mjs [config file]
 //
 // It dials out and opens no port but one on localhost. Two things are looked
 // at on a clock, since nothing trips for them: the revision of the stack in
 // Arch, and a log on a Windows drive seen from WSL.
-import { closeSync, createReadStream, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, watch, watchFile, writeFileSync } from "node:fs";
+import { closeSync, createReadStream, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, watch, watchFile, writeFileSync } from "node:fs";
 import { homedir, hostname, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { execFile, execFileSync, spawn } from "node:child_process";
@@ -20,6 +21,7 @@ import { createInterface } from "node:readline";
 import { connect as dial } from "node:net";
 import { createServer } from "node:http";
 import { clear, start } from "./seat.mjs";
+import { codeOf, unpack, versionOf } from "./version.mjs";
 
 // --unit prints a systemd user unit that starts this with the PC (see the
 // README), with the paths of this node and this file, and the PATH of the shell
@@ -31,6 +33,26 @@ if (process.argv[2] === "--unit") {
     "[Install]", "WantedBy=default.target"].join("\n"));
   process.exit(0);
 }
+// The keeper: the process the user starts (in a tmux pane, a shell, or by systemd) runs the half as its child, and
+// starts it again when it ends to renew. So the half renews itself wherever it runs. A signal to the keeper goes to
+// the child, and the child ends when the keeper is gone.
+const RENEW = 75;
+if (!process.env.DIRECT_CHILD) {
+  let child = null;
+  const go = () => {
+    child = spawn(process.execPath, [...process.execArgv, import.meta.filename, ...process.argv.slice(2)], { stdio: ["inherit", "inherit", "inherit", "ipc"], env: { ...process.env, DIRECT_CHILD: "1" } });
+    child.on("exit", (code, signal) => {
+      if (code === RENEW) return go();
+      if (!signal) process.exit(code ?? 0);
+      process.removeAllListeners(signal);
+      process.kill(process.pid, signal);
+    });
+  };
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => child?.kill(signal));
+  go();
+  await new Promise(() => {}); // the rest of this file is the child's
+}
+process.on("disconnect", () => process.exit(0));
 const home = process.env.DIRECT_HOME || join(homedir(), ".config", "direct-connection");
 mkdirSync(home, { recursive: true, mode: 0o700 });
 const configFile = process.argv[2] ?? join(home, "config.json");
@@ -667,6 +689,46 @@ async function readArch() {
         // Arch did not answer: the last that was read stays, with its time.
     }
 }
+// ---- renewing. A page of the account was loaded, and the site hands out another version than runs here. Run from
+// the package, the half takes the package of the site, checked against that version; run from git, it is never written
+// over and starts again on its own files. It starts again only when its files are not the code that runs.
+const running = versionOf(codeOf(import.meta.dirname));
+function fromGit() {
+  try {
+    execFileSync("git", ["-C", import.meta.dirname, "ls-files", "--error-unmatch", basename(import.meta.filename)], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+let renewing = false;
+async function renew(version) {
+  if (renewing || version === running || !/^[0-9a-f]{16}$/.test(version)) return;
+  renewing = true;
+  const here = import.meta.dirname;
+  try {
+    if (!fromGit() && versionOf(codeOf(here)) !== version) {
+      const answer = await fetch(`${site}/direct/direct-connection.tgz`);
+      if (answer.status !== 200) throw new Error(`the site answered ${answer.status}`);
+      const code = unpack(Buffer.from(await answer.arrayBuffer()));
+      if (versionOf(code) !== version) throw new Error("the package of the site is not the version it named");
+      for (const [name, text] of code) {
+        writeFileSync(join(here, `${name}.next`), text, { mode: 0o644 });
+        renameSync(join(here, `${name}.next`), join(here, name));
+      }
+      for (const name of codeOf(here).keys()) if (!code.has(name)) rmSync(join(here, name));
+    }
+    const now = versionOf(codeOf(here));
+    if (now !== running) {
+      if (!process.connected) throw new Error(`its files are now ${now}: start it again to run them`);
+      console.log(`Renewed: Direct Connection starts again as ${now}.`);
+      process.exit(RENEW);
+    }
+  } catch (error) {
+    console.error(`Not renewed: ${error.message}.`);
+  }
+  renewing = false;
+}
 // ---- the tick: the one thing that goes to the site
 let key = kept("key.json", null);
 let sent = "", due = null, lastTick = 0;
@@ -685,6 +747,7 @@ function tick() {
   }
   return {
     build: config.build,
+    version: running,
     port,
     workers: workers.map((one) => ({
       worker: one.worker, role: one.role, kind: one.kind, id: one.id, step: one.steps, window: one.window,
@@ -718,6 +781,8 @@ function tickSoon() {
         keep("key.json", null);
       }
       sent = answer.status === 200 ? now : "";
+      const told = answer.status === 200 ? await answer.json().catch(() => ({})) : {};
+      if (typeof told.renew === "string") void renew(told.renew);
     } catch {
       sent = "";
     }

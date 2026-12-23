@@ -1,12 +1,14 @@
 // Direct Connection, the half on the site: a small server that takes the tick
 // of a user's machine and hands it to that user's open pages. It holds the last
 // tick of each account in memory, and on disk nothing but the hash of the key
-// of each connected PC. No screen, prompt, log or verdict comes here, and
-// nothing here can reach a PC.
+// of each connected PC. No screen, prompt, log or verdict comes here. A PC is
+// told one thing, in the answer to its tick: the version to renew to, when a
+// page of the account was loaded and asked for it.
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
+import { codeOf as pcCodeOf, versionOf } from "./pc/version.mjs";
 
 const env = process.env;
 const port = Number(env.DIRECT_PORT || 8798);
@@ -20,6 +22,10 @@ const files = {
   "/direct/direct-connection.tgz": [load("direct-connection.tgz"), "application/gzip"],
 };
 const hash = (text) => createHash("sha256").update(text).digest("hex");
+// The version of the half on the PC that is handed out, and the release of the site: a hash of this file and of all it
+// serves. A page that sees the release change says "Site updated · refresh your browser".
+const pcVersion = versionOf(pcCodeOf(join(import.meta.dirname, "pc")));
+const release = hash([load("server.mjs"), ...Object.values(files).map(([body]) => body)].map(hash).join()).slice(0, 16);
 const secret = () => randomBytes(32).toString("base64url");
 const keysFile = join(data, "keys.json");
 let keys = {};
@@ -41,9 +47,9 @@ class Refused extends Error {
 }
 const sessions = new Map(); // the cookie of a browser -> { token, account }
 const codes = new Map(); // a one-time code to connect a PC -> { account, until }
-const lines = new Map(); // an account -> { v, tick, on, off, waits }
+const lines = new Map(); // an account -> { v, tick, on, off, waits, renew }
 function lineOf(account) {
-  if (!lines.has(account)) lines.set(account, { v: 1, tick: null, on: false, off: null, waits: new Set() });
+  if (!lines.has(account)) lines.set(account, { v: 1, tick: null, on: false, off: null, waits: new Set(), renew: false });
   return lines.get(account);
 }
 function moved(line) {
@@ -109,7 +115,7 @@ const routes = {
     const { account } = sessionOf(req);
     const line = lineOf(account);
     const paired = Object.values(keys).some((one) => one.account === account);
-    const now = () => ({ v: line.v, on: line.on, tick: line.tick, paired });
+    const now = () => ({ v: line.v, on: line.on, tick: line.tick, paired, site: release, pc: pcVersion });
     if (Number(url.searchParams.get("after")) !== line.v) return now();
     return new Promise((done) => {
       const end = () => {
@@ -121,6 +127,11 @@ const routes = {
       line.waits.add(end);
       res.on("close", end);
     });
+  },
+  // A load of the page: the PC is to come to the version handed out here, told in the answer to its next tick.
+  "POST /direct/refresh": ({ req }) => {
+    lineOf(sessionOf(req).account).renew = true;
+    return {};
   },
   "POST /direct/code": ({ req }) => {
     const { account } = sessionOf(req);
@@ -165,7 +176,9 @@ const routes = {
       line.tick = body;
       moved(line);
     }
-    return {};
+    if (!line.renew) return {};
+    line.renew = false;
+    return { renew: pcVersion };
   },
 };
 

@@ -46,6 +46,9 @@ header button, header .btn, #tools button { flex: none; white-space: nowrap; }
 #project { color: var(--a); font-weight: 650; }
 #home { color: var(--dim); text-decoration: none; font-size: 13px; }
 #home:hover { color: var(--a); }
+#news { background: var(--warn); border-color: var(--warn); color: #2a1a05; }
+#news:hover, #news:focus-visible { background: #ffd6a3; color: #2a1a05; }
+#note:empty { display: none; }
 #tools, #stats, #agents { padding-block: 9px; overflow-x: auto; scrollbar-width: none; }
 #tools button b, #tools .btn b { margin-left: 6px; font-variant-numeric: tabular-nums; }
 #tools > * { flex: 1 0 auto; text-align: center; white-space: nowrap; }
@@ -144,6 +147,9 @@ code.cmd { display: block; margin: 6px 0 10px; padding: 9px 11px; background: #0
   #rev, .brand span { display: none; }
   #pc { font-size: 0; }
   #project { max-width: 34vw; overflow: hidden; text-overflow: ellipsis; }
+  #news { font-size: 0; padding: 6px 9px; }
+  #news::before { content: 'Site updated ↻'; font-size: 12px; }
+  header:has(#news:not([hidden])) #project { display: none; }
 }
 </style></head><body>
 <section id="lock"><div id="door"><div class="nebula" role="img" aria-label="ExNulla"></div>
@@ -155,7 +161,7 @@ code.cmd { display: block; margin: 6px 0 10px; padding: 9px 11px; background: #0
 <p id="loginError" class="warn" role="alert"></p><button class="accent" id="go">Sign in</button></form>
 <a id="home2" href="/" style="color:#a7b0c7;font-size:14px">Back to ExNulla</a></div></section>
 <main id="main" hidden>
-<header><a id="home" href="/">ExNulla</a><div class="brand"><b>⌁</b><span>Keel</span></div><button id="project" type="button" title="Open the stack in Arch"></button><small id="rev"></small><small id="pc" role="status"></small><div class="grow"></div>
+<header><a id="home" href="/">ExNulla</a><div class="brand"><b>⌁</b><span>Keel</span></div><button id="project" type="button" title="Open the stack in Arch"></button><small id="rev"></small><small id="pc" role="status"></small><small id="note" class="warn" role="status"></small><button id="news" type="button" hidden>Site updated · refresh your browser</button><div class="grow"></div>
 <button id="connect" class="accent" type="button" hidden>Connect this PC</button>
 <button id="start" type="button" data-key="S">Start</button><button id="stop" type="button" data-key="X">Stop</button><button id="stopNow" class="wide" type="button" data-key="⇧X">Stop now</button>
 <button id="settings" class="wide" type="button" data-key=",">Settings</button><button id="menu" type="button" data-key="?" aria-label="Menu and keys">☰</button></header>
@@ -199,6 +205,8 @@ const mem = {
 // The sign-in of Keel, in memory only; a reload gets it back by a cookie no script can read.
 let token = null, account = '', tick = null, on = false, paired = false;
 let handlers = null, archStack = null, sheet = null, retry = 0;
+// The release of the site this page came from, and whether this load of the page asked the PC to renew.
+let siteAt = null, asked = false, askedOf = null, noting;
 let page = 0;
 
 async function send(path, body) {
@@ -265,24 +273,49 @@ function enter() {
 // changed, so nothing is sent while nothing happens.
 async function ticks() {
   const mine = token;
-  let after = 0;
+  let after = 0, again = false;
   while (token === mine && mine) {
     try {
       const got = await send('/direct/ticks?after=' + after);
       if (token !== mine) return;
       const rev = tick?.stack?.revision;
       after = got.v;
+      again = false;
       ({ on, tick, paired } = got);
+      siteAt ??= got.site;
+      if (got.site !== siteAt) $('#news').hidden = false;
+      renewPC(got);
       if (rev !== undefined && tick?.stack?.revision !== rev) void readArch();
       if (tick?.workers.some((w) => w.kind === 'headless')) void readSheet();
       if (mem.get('verdicts') === undefined || mem.get('verdicts', null) === null) if (tick?.stack) mem.set('verdicts', tick.stack.verdicts[1]);
       draw();
     } catch (error) {
+      // A site started again forgets the sign-in of the page: it is given again, from the one this page holds.
+      if (error.status === 401 && !again && (again = true) && await send('/direct/in', { token }).then(() => true, () => false)) continue;
       if (error.status === 401) return leave('Sign in again.');
       on = false;
       draw();
       await new Promise((r) => setTimeout(r, 3000));
     }
+  }
+}
+// A load of the page renews the PC: when it runs another version than the site hands out, the page asks once, and the
+// PC takes it in the answer to its next tick, within half a minute.
+function note(text, ms) {
+  $('#note').textContent = text;
+  clearTimeout(noting);
+  if (ms) noting = setTimeout(() => note(''), ms);
+}
+function renewPC(got) {
+  if (askedOf !== null && tick?.version !== askedOf) { askedOf = null; note(''); }
+  if (asked || !on || !tick) return;
+  asked = true;
+  if (tick.version !== got.pc) {
+    if (!tick.version) return note('Your PC runs a Direct Connection that cannot renew itself: start it again there, once.');
+    askedOf = tick.version;
+    note('Your PC is updating…');
+    send('/direct/refresh', {}).catch(() => { askedOf = null; note(''); });
+    noting = setTimeout(() => { askedOf = null; note('Your PC did not renew: the window of Direct Connection on it says why.', 10000); }, 60000);
   }
 }
 // The turn of a build that Keel runs, and how often its block was run before.
@@ -522,6 +555,7 @@ $('#connect').onclick = connectBox;
 $('#project').onclick = $('#archTab').onclick = openArch;
 $('#gitTab').onclick = openGit;
 $('#moreTab').onclick = more;
+$('#news').onclick = () => location.reload();
 
 document.addEventListener('keydown', (e) => {
   if ($('#main').hidden || $('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
