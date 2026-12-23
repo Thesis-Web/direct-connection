@@ -96,9 +96,11 @@ nav { display: none; }
 .gtab:hover, .gtab:focus-visible { opacity: 1; color: #e8eefc; border-color: var(--a); }
 .gtab span { font: 650 13px/1 system-ui, sans-serif; letter-spacing: 1.5px; }
 .gtab kbd { font: 10px/1.25 ui-monospace, Consolas, monospace; padding: 2px 3px; text-align: center; border: 1px solid currentColor; border-radius: 4px; }
-#archTab, #gitTab { top: 50%; transform: translateY(-50%); flex-direction: column; }
-#archTab span, #gitTab span { writing-mode: vertical-rl; transform: rotate(180deg); }
-#archTab { left: 0; border-left: 0; border-radius: 0 11px 11px 0; }
+#archTab, #gitTab, #siteTab { top: 50%; transform: translateY(-50%); flex-direction: column; }
+#archTab span, #gitTab span, #siteTab span { writing-mode: vertical-rl; transform: rotate(180deg); }
+#archTab, #siteTab { left: 0; border-left: 0; border-radius: 0 11px 11px 0; }
+#siteTab { top: calc(50% + 112px); text-decoration: none; }
+#archTab[hidden] + #siteTab { top: 50%; }
 #gitTab { right: 0; border-right: 0; border-radius: 11px 0 0 11px; }
 #moreTab { bottom: 0; left: 50%; transform: translateX(-50%); padding: 5px 16px; border-bottom: 0; border-radius: 11px 11px 0 0; }
 dialog { width: min(94vw, 660px); max-height: 94dvh; color: inherit; overflow: auto; }
@@ -163,6 +165,7 @@ code.cmd { display: block; margin: 6px 0 10px; padding: 9px 11px; background: #0
 <nav></nav>
 <div id="deck"><div class="grid" id="gridA"></div><div class="grid" id="gridB" hidden></div>
 <button class="gtab" id="archTab" type="button"><span>Arch</span><kbd>Alt<br>⇧A</kbd></button>
+<a class="gtab" id="siteTab" href="/about/" title="The ExNulla site · Alt Shift S" aria-label="The ExNulla site"><span>Site</span><kbd>Alt<br>⇧S</kbd></a>
 <button class="gtab" id="gitTab" type="button"><span>Git</span><kbd>Alt<br>⇧G</kbd></button>
 <button class="gtab" id="moreTab" type="button" aria-expanded="false"><span>More handlers</span><kbd>M</kbd></button></div>
 <footer><span id="info" class="mono"></span><span id="help">← → between handlers　·　J K between parts　·　W opens the worker's window</span></footer>
@@ -318,7 +321,7 @@ function openHere(path, name) {
   window.open(local(path), name, 'popup,width=1000,height=680');
 }
 const openWorker = (w) => openHere('/w/' + encodeURIComponent(w.worker), 'keel-' + w.worker);
-const openArch = () => { location.href = '/' + (archStack ? '#stack=' + encodeURIComponent(archStack.id) : ''); };
+const openArch = () => { location.href = '/arch/' + (archStack ? '#stack=' + encodeURIComponent(archStack.id) : ''); };
 function openSignal(key) {
   if (key === 'verdicts') {
     if (tick?.stack) mem.set('verdicts', tick.stack.verdicts[1]);
@@ -486,11 +489,11 @@ function settingsBox() {
     el('div', { class: 'row' }, 'Agents, levels and flows', el('button', { type: 'button', onclick: fullBox }, 'Open')),
     el('div', { class: 'row' }, paired ? 'A PC is connected to this account' : 'No PC is connected to this account', el('span', {}, el('button', { type: 'button', onclick: connectBox }, 'Connect a PC'), ' ', paired ? el('button', { type: 'button', onclick: async () => { await send('/direct/forget', {}).catch((e) => toast(e.message)); $('#dlg').close(); } }, 'Disconnect') : null)));
 }
-const KEYS = [['1 to 8, ← →', 'Pick a handler'], ['J K, ↑ ↓', 'Next and previous part'], ['W', "Open the worker's window"], ['H', 'Put another handler in this place'], ['M', 'More or fewer handlers'], ['Alt ⇧A', 'Arch'], ['Alt ⇧G', 'Git'], ...SIGNALS.map(([, label, k]) => [k, label]), ['S', 'Start a build'], ['X', 'Stop after this turn'], ['⇧X', 'Stop now'], [',', 'Settings'], ['?', 'This list']];
+const KEYS = [['1 to 8, ← →', 'Pick a handler'], ['J K, ↑ ↓', 'Next and previous part'], ['W', "Open the worker's window"], ['H', 'Put another handler in this place'], ['M', 'More or fewer handlers'], ['Alt ⇧A', 'Arch'], ['Alt ⇧G', 'Git'], ['Alt ⇧E', 'ExNulla'], ['Alt ⇧S', 'The ExNulla site'], ...SIGNALS.map(([, label, k]) => [k, label]), ['S', 'Start a build'], ['X', 'Stop after this turn'], ['⇧X', 'Stop now'], [',', 'Settings'], ['?', 'This list']];
 function menuBox() {
   box('Menu', el('div', { class: 'row' }, 'Signed in as ' + account, el('span', {}, el('button', { type: 'button', onclick: settingsBox }, 'Settings'), ' ', el('button', { type: 'button', onclick: signOut }, 'Sign out'))),
     el('div', { class: 'row' }, 'Stop now', el('button', { type: 'button', onclick: () => { $('#dlg').close(); stopNow(); } }, 'Stop now')),
-    el('div', { class: 'row' }, 'Go to', el('span', {}, el('a', { class: 'btn', href: '/' }, 'ExNulla'), ' ', el('button', { type: 'button', onclick: openArch }, 'Arch'), ' ', el('button', { type: 'button', onclick: openGit }, 'Git'))),
+    el('div', { class: 'row' }, 'Go to', el('span', {}, el('a', { class: 'btn', href: '/' }, 'ExNulla'), ' ', el('a', { class: 'btn', href: '/about/' }, 'ExNulla site'), ' ', el('button', { type: 'button', onclick: openArch }, 'Arch'), ' ', el('button', { type: 'button', onclick: openGit }, 'Git'))),
     el('h1', {}, 'Keys'), ...KEYS.map(([k, what]) => el('div', { class: 'row' }, what, el('kbd', {}, k))));
 }
 // The settings of the build stack are Keel's own page, opened here with the sign-in there is.
@@ -525,7 +528,7 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey) return;
   if (e.altKey) {
     // By the key's place, as in Arch: on a Mac, Option changes the letter.
-    const go = e.shiftKey ? { KeyG: openGit, KeyA: openArch }[e.code] : null;
+    const go = e.shiftKey ? { KeyG: openGit, KeyA: openArch, KeyE: () => (location.href = '/'), KeyS: () => (location.href = '/about/') }[e.code] : null;
     if (go) { e.preventDefault(); go(); }
     return;
   }
