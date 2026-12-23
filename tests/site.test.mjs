@@ -260,3 +260,36 @@ test("a Keel stack made beside a new Arch stack is connected to it at once", asy
   assert.equal(made.json.stack.arch, "arch-mill-1");
   assert.equal((await stacks(at, cookie, { name: "Mill two", arch: "arch-mill-1" })).status, 409);
 });
+
+// Owner, 12-23 (his list): "your layout is kept in browser, another browser or another person on the same build starts
+// from the four. ???? seems like we can do better here... like storing the setup on the parents direct connection".
+// BOT WORDS (JOB-ACCOUNTS): kept here, on the site, for the account (the PC is not always on); the browser's copy stays
+// as the fallback. The layout is which handler is in each of the eight places, and whether the Arch tab shows.
+const layout = (at, cookie, body) => call(`${at}/layout`, body === undefined ? { headers: { cookie } } : { method: "POST", body, headers: { cookie } });
+test("the layout: nothing without the sign-in", async (t) => {
+  const { at } = await site(t);
+  assert.equal((await layout(at, "")).status, 401);
+  assert.equal((await layout(at, "", { slots: ["judge"] })).status, 401);
+});
+
+test("the layout is kept for the account: another browser of the account reads it; another account has its own", async (t) => {
+  const { at, data, signIn } = await site(t);
+  const one = await signIn();
+  assert.deepEqual((await layout(at, one.cookie)).json, { layout: null });
+  const mine = { slots: ["judge", "builder", "", "audit", "orch", "", "", "architect"], archTab: false };
+  assert.equal((await layout(at, one.cookie, mine)).status, 200);
+  const two = await signIn();
+  assert.notEqual(two.cookie, one.cookie);
+  assert.deepEqual((await layout(at, two.cookie)).json, { layout: mine });
+  assert.deepEqual(JSON.parse(readFileSync(join(data, "layouts.json"), "utf8")).acme, mine);
+  assert.deepEqual((await layout(at, (await signIn(OTHER)).cookie)).json, { layout: null });
+});
+
+test("a layout that is not one is refused, and nothing else is kept with it", async (t) => {
+  const { at, signIn } = await site(t);
+  const { cookie } = await signIn();
+  for (const bad of [{ slots: Array(9).fill("judge") }, { slots: [7] }, { slots: ["x".repeat(41)] }, { slots: ["a\nb"] }, { slots: "judge" }, { archTab: "yes" }])
+    assert.equal((await layout(at, cookie, bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await layout(at, cookie, { slots: ["judge"], archTab: true, screen: "SECRET" })).status, 200);
+  assert.deepEqual((await layout(at, cookie)).json, { layout: { slots: ["judge"], archTab: true } });
+});

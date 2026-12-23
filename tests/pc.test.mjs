@@ -162,3 +162,52 @@ test("--unit prints a systemd user unit that starts this PC half with the PC, an
   assert.ok(!existsSync(join(home, "dc")));
   assert.deepEqual(readdirSync(home), []);
 });
+
+// Owner, 12-23 (his list): "verdict button- could it not be a log of the verdicts like everything else? I couldn't get
+// to the actual verdicts with the current flow we have." The PC reads them from Arch with its own sign-in and shows them
+// as a log here, each with the way to its line in Arch; the site still gets the count only.
+test("the verdicts are read from Arch on this PC and shown as a log here; the tick holds their count only", async (t) => {
+  const archPort = await freePort();
+  const arch = createServer(async (req, res) => {
+    for await (const _ of req);
+    const rows = [
+      { id: "E1.1", text: "first", verdict: { v: "pass", met: 3, of: 3, by: "judge-1", rev: 6, stamp: "2026-12-23 10:00:00" } },
+      { id: "E1.2", text: "second", verdict: { v: "fail", by: "judge-1", rev: 7, stamp: "2026-12-23 11:00:00", stale: true, marked: { why: "SECRET-WHY" } } },
+      { id: "E1.3", text: "third" },
+      { id: "B1", text: "not a spec line" },
+    ];
+    const answers = { "/api/login": { token: "arch-token", stacks: [{ id: "s1", title: "Mill" }] }, "/api/revision": { rev: 7 }, "/api/state": { rev: 7, rows } };
+    res.writeHead(answers[req.url] ? 200 : 404, { "content-type": "application/json" });
+    res.end(JSON.stringify(answers[req.url] ?? {}));
+  }).listen(archPort, "127.0.0.1");
+  t.after(() => arch.close());
+  const passFile = join(folder(), "pass");
+  writeFileSync(passFile, "reader-password-123\n");
+  const archUrl = `http://127.0.0.1:${archPort}`;
+  const { at, own, ticks } = await pc(t, { arch: { url: archUrl, stack: "Mill", user: "reader", passFile } });
+  await call(`${at}/api/pair`, { method: "POST", body: { code: "c1" }, headers: own });
+  let last;
+  for (let i = 0; i < 80; i += 1) {
+    last = (await ticks()).at(-1).body;
+    if (last.signals.verdicts) break;
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  assert.deepEqual(last.signals.verdicts, [2, 0]);
+  assert.ok(!JSON.stringify(last).includes("SECRET-WHY") && !JSON.stringify(last).includes("judge-1"));
+  // What the window of the log reads: the first message of the stream of this PC.
+  const answer = await fetch(`${at}/api/stream`);
+  const reader = answer.body.getReader();
+  let text = "";
+  while (!text.includes("\n\n")) text += new TextDecoder().decode((await reader.read()).value);
+  await reader.cancel();
+  const things = new Map(JSON.parse(text.split("\n").find((line) => line.startsWith("data: ")).slice(6)));
+  const log = things.get("signal:verdicts");
+  assert.equal(log.label, "Verdicts");
+  assert.equal(log.n, 2);
+  assert.deepEqual(log.entries.map((e) => e.at), ["2026-12-23T10:00:00Z", "2026-12-23T11:00:00Z"]);
+  assert.match(log.entries[0].text, /E1\.1.*pass 3\/3/);
+  assert.match(log.entries[1].text, /E1\.2.*fail.*stale/);
+  assert.match(log.entries[1].more, /judge-1.*r7/);
+  // Arch opens a stack by its id; it has no way yet to open at one line, so the line is named in the entry.
+  assert.equal(log.entries[1].link, `${archUrl}/arch/#stack=s1`);
+});

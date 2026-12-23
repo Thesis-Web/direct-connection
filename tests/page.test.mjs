@@ -25,8 +25,17 @@ test("no screen, prompt or log passes through the site: they open on the PC", ()
   assert.doesNotMatch(script, /api\/panel|\/type'|\/earlier'/);
 });
 
-test("the verdicts are not held: the button goes to Arch", () => {
-  assert.match(script, /key === 'verdicts'[\s\S]{0,200}openArch\(\)/);
+// Mended 12-23 (owner's list: "verdict button- could it not be a log of the verdicts like everything else? I couldn't get
+// to the actual verdicts"): the site still holds no verdict; the button opens their log on the PC, read there from Arch,
+// like the other logs. A PC half too old to have that log still goes to Arch.
+test("the verdicts are not held on the site: the button opens their log on the PC, or Arch for an older PC", () => {
+  assert.match(script, /key === 'verdicts' && !tick\?\.signals\?\.verdicts[\s\S]{0,200}openArch\(\)/);
+  assert.match(script, /openHere\('\/log\/' \+ key/);
+});
+
+test("the layout is kept on the site for the account, the browser's copy the fallback", () => {
+  assert.match(script, /send\('\/direct\/layout'\)/);
+  assert.match(script, /send\('\/direct\/layout', \{/);
 });
 
 test("no sign-in is kept in the browser", () => {
