@@ -438,8 +438,15 @@ function drawPanes() {
     const why = !archIn ? 'in' : !archStack ? 'none' : handlers ? 'has' : 'off';
     pane.node.className = 'pane ' + role + ' ' + (w?.state ?? '') + (i === page ? ' visible' : '');
     if (pane.role !== role || pane.text !== text || pane.why !== why) {
+      // The same handler at a new revision of the stack (each title carries "· r<rev>", and the PC reads Arch every
+      // 30 s): the pane keeps its scroll and its marked card, so it does not look like a refresh (owner 12-23 12:52).
+      const same = pane.role === role && pane.why === why && !!pane.text && !!text, top = pane.body.scrollTop, was = pane.at;
       Object.assign(pane, { role, text, why, at: -1 });
       fill(pane);
+      if (same) {
+        if (was >= 0 && was < pane.cards.length) mark(pane, was);
+        pane.body.scrollTop = top;
+      }
     }
     pane.doing.textContent = role ? doing(w) + (w?.window ? ' · context ' + num(w.window) : '') : '';
     pane.doing.classList.toggle('warn', (w?.window ?? 0) >= 150000);
