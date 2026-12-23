@@ -1,7 +1,8 @@
 // Direct Connection, the half on the site: a small server that takes the tick
 // of a user's machine and hands it to that user's open pages. It holds the last
 // tick of each account in memory, and on disk nothing but the hash of the key
-// of each connected PC. No screen, prompt, log or verdict comes here. A PC is
+// of each connected PC and the Keel stacks of each account (a name, and the
+// Arch stack each is connected to). No screen, prompt, log or verdict comes here. A PC is
 // told one thing, in the answer to its tick: the version to renew to, when a
 // page of the account was loaded and asked for it.
 import { createHash, randomBytes } from "node:crypto";
@@ -38,6 +39,21 @@ function keepKeys() {
   writeFileSync(`${keysFile}.next`, JSON.stringify(keys, null, 1), { mode: 0o600 });
   renameSync(`${keysFile}.next`, keysFile);
 }
+// The Keel stacks of each account (JOB-PROJECTS part 2, owner 12-23): a name, and the Arch stack it is connected to or
+// none. An account -> [{ id, name, arch, at }].
+const stacksFile = join(data, "stacks.json");
+let keelStacks = {};
+try {
+  keelStacks = JSON.parse(readFileSync(stacksFile, "utf8"));
+} catch (error) {
+  if (error.code !== "ENOENT") throw error;
+}
+function keepStacks() {
+  writeFileSync(`${stacksFile}.next`, JSON.stringify(keelStacks, null, 1), { mode: 0o600 });
+  renameSync(`${stacksFile}.next`, stacksFile);
+}
+const stacksOf = (account) => (Object.hasOwn(keelStacks, account) ? keelStacks[account] : (keelStacks[account] = []));
+const shown = (list) => ({ stacks: list.map(({ id, name, arch }) => ({ id, name, arch })) });
 
 class Refused extends Error {
   constructor(status, text) {
@@ -83,6 +99,15 @@ function codeOf(code) {
   const own = codes.get(String(code));
   if (!own || own.until < Date.now()) throw new Refused(410, "That code is used or too old. Press Connect this PC again.");
   return own;
+}
+
+// The Arch stack a Keel stack is to be connected to: an id as Arch makes them, or none; not one connected already.
+function archOf(list, arch, self) {
+  if (arch === undefined || arch === null) return null;
+  if (typeof arch !== "string" || !/^[\w-]{1,100}$/.test(arch)) throw new Refused(400, "That is not the id of an Arch stack.");
+  const taken = list.find((s) => s.arch === arch && s !== self);
+  if (taken) throw new Refused(409, `That Arch stack is connected to your Keel stack ${taken.name} already.`);
+  return arch;
 }
 
 const routes = {
@@ -160,6 +185,28 @@ const routes = {
     Object.assign(line, { on: false, tick: null });
     moved(line);
     return {};
+  },
+  // Keel stacks: the account's list; a new one (connected at once when it is made beside a new Arch stack); connected
+  // to an Arch stack, or no longer. One Arch stack is connected to one Keel stack of an account at most.
+  "GET /direct/stacks": ({ req }) => shown(stacksOf(sessionOf(req).account)),
+  "POST /direct/stacks": ({ req, body }) => {
+    const list = stacksOf(sessionOf(req).account);
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    if (!name || name.length > 80 || /[\p{Cc}]/u.test(name)) throw new Refused(400, "Give the stack a name of 1 to 80 letters, on one line.");
+    if (list.some((s) => s.name.toLowerCase() === name.toLowerCase())) throw new Refused(409, `You have a Keel stack named ${name} already.`);
+    const arch = archOf(list, body.arch, null);
+    const stack = { id: `k-${randomBytes(9).toString("base64url")}`, name, arch, at: new Date().toISOString() };
+    list.push(stack);
+    keepStacks();
+    return { stack: { id: stack.id, name, arch }, ...shown(list) };
+  },
+  "POST /direct/stacks/connect": ({ req, body }) => {
+    const list = stacksOf(sessionOf(req).account);
+    const stack = list.find((s) => s.id === body.id);
+    if (!stack) throw new Refused(404, "No such Keel stack.");
+    stack.arch = archOf(list, body.arch, stack);
+    keepStacks();
+    return shown(list);
   },
   // The PC: its tick.
   "POST /direct/ping": ({ req, body }) => {

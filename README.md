@@ -5,7 +5,8 @@ user's PC stays on it.
 
 - **`server.mjs`**, on the site: serves the page of Keel (`web/keel.html`) and
   the download, takes the tick of a user's PC and hands it to that user's open
-  pages. It keeps the hash of the key of each connected PC and nothing else.
+  pages. It keeps the hash of the key of each connected PC, and the Keel stacks
+  of each account: a name, and the Arch stack each is connected to or none.
 - **`pc/`**, on the user's PC (`direct-connection.tgz`): watches the build there
   (tmux windows, Claude Code's own logs, headless workers, the logs of the
   build, git) and serves it on `localhost` only: the window of each worker with
