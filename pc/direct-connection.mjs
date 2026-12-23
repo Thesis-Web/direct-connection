@@ -21,6 +21,16 @@ import { connect as dial } from "node:net";
 import { createServer } from "node:http";
 import { clear, start } from "./seat.mjs";
 
+// --unit prints a systemd user unit that starts this with the PC (see the
+// README), with the paths of this node and this file, and the PATH of the shell
+// for tmux and claude. It writes nothing.
+if (process.argv[2] === "--unit") {
+  const quoted = (text) => `"${text.replace(/["\\]/g, "\\$&").replace(/%/g, "%%")}"`;
+  console.log(["[Unit]", "Description=Direct Connection: the build on this PC, served on localhost", "After=network-online.target", "",
+    "[Service]", `ExecStart=${quoted(process.execPath)} ${quoted(import.meta.filename)}`, `Environment=${quoted(`PATH=${process.env.PATH ?? "/usr/bin:/bin"}`)}`, "Restart=on-failure", "RestartSec=5", "",
+    "[Install]", "WantedBy=default.target"].join("\n"));
+  process.exit(0);
+}
 const home = process.env.DIRECT_HOME || join(homedir(), ".config", "direct-connection");
 mkdirSync(home, { recursive: true, mode: 0o700 });
 const configFile = process.argv[2] ?? join(home, "config.json");

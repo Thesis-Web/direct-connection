@@ -19,6 +19,20 @@ Verdicts and handlers are read by the page from Arch; they are not held here.
     node pc/direct-connection.mjs    # on the PC; config in ~/.config/direct-connection/config.json
     node dev.mjs                     # one door on localhost that does what nginx does on the site
 
+To start the PC half with the PC (Linux, or WSL with systemd on):
+
+    node direct-connection/direct-connection.mjs --unit > ~/.config/systemd/user/direct-connection.service
+    systemctl --user daemon-reload && systemctl --user enable --now direct-connection
+    loginctl enable-linger "$USER"    # also before anyone signs in
+
+`--unit` writes nothing: it prints the unit with the paths of this node and
+this file and the PATH of your shell (tmux and claude must be on it), so run it
+again after moving the folder. On Windows the PC half runs in WSL, where the
+build runs: turn systemd on (`[boot]` `systemd=true` in `/etc/wsl.conf`, then
+`wsl --shutdown`) and use the same three lines; WSL itself starts when Windows
+opens a WSL window. A Mac is not served yet: the PC half reads `/proc` to know
+which tmux window a Claude runs in, and a Mac has none.
+
 The seats of a build are Claude Code in tmux sessions of their names.
 `pc/seat.mjs` starts one, clears one and hands it a handler file (refused while
 it is busy, has a question open, holds words not sent, or is not a Claude
