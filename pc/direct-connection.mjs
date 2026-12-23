@@ -591,7 +591,8 @@ const git = (...args) => {
 };
 function readGit() {
     const remote = git("remote", "get-url", "origin").trim();
-    const web = /github\.com[:/](.+?)(\.git)?$/.exec(remote);
+    // github.com, or an ssh host alias of it (git@github.com-<alias>:Owner/Repo.git, from ~/.ssh/config)
+    const web = /github\.com(?:-[\w.-]+)?[:/](.+?)(\.git)?\/?$/.exec(remote);
     set("git", {
         repo: basename(config.repo),
         web: web ? `https://github.com/${web[1]}` : "",
