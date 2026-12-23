@@ -1,0 +1,69 @@
+// A stand-in for Claude Code in a terminal, for the tests of the seats: it draws
+// a screen as Claude Code draws it (its box for a prompt between two rules, a
+// suggestion in dim when the box is empty), keeps the record of its session in
+// ~/.claude/sessions, and writes each prompt it takes to ~/said-<name>.txt.
+//   node fake-claude.mjs [--name <seat>] [--quiet] [any other argument]
+// A prompt "work" makes it busy for a minute ("esc to interrupt" on the screen,
+// unless --quiet, as a narrow window cuts it off); "ask" opens a question;
+// "/clear" empties what it shows.
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+const args = process.argv.slice(2);
+const name = args.includes("--name") ? args[args.indexOf("--name") + 1] : "fake";
+const quiet = args.includes("--quiet");
+const said = join(homedir(), `said-${name}.txt`);
+const sessions = join(homedir(), ".claude", "sessions");
+mkdirSync(sessions, { recursive: true });
+writeFileSync(join(homedir(), `args-${name}.json`), JSON.stringify(args));
+
+let shown = ["Welcome to the fake of Claude Code"], box = "", busy = null, asking = false;
+const record = () =>
+  writeFileSync(join(sessions, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: `fake-${process.pid}`, status: busy ? "busy" : "idle" }));
+function draw() {
+  const rule = "\x1b[37m" + "─".repeat(60) + "\x1b[39m";
+  const lines = ["\x1b[1mClaude Code\x1b[22m v0 (fake)", ...shown];
+  if (busy && !quiet) lines.push("✻ Working… (esc to interrupt)");
+  if (asking) lines.push("Do you want to go on?", "❯ 1. Yes", "  2. No", "Enter to select · Esc to cancel");
+  else lines.push(rule, "❯\u00a0" + (box || "\x1b[2mtry: write a test\x1b[0m"), rule, "  ⏵⏵ bypass permissions on · ? for shortcuts");
+  process.stdout.write("\x1b[2J\x1b[H" + lines.join("\r\n"));
+}
+function take(text) {
+  appendFileSync(said, text + "\n");
+  if (text === "/clear") shown = [];
+  else shown.push("❯ " + text);
+  if (text === "work") {
+    busy = setTimeout(() => { busy = null; record(); draw(); }, 60_000);
+    record();
+  }
+  if (text === "ask") asking = true;
+}
+process.stdin.setRawMode(true);
+process.stdin.on("data", (chunk) => {
+  const keys = chunk.toString("utf8").replace(/\x1b\[20[01]~/g, "");
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i];
+    if (asking) {
+      if (key === "\r" || key === "\x1b" || key === "1" || key === "2") {
+        asking = false;
+        appendFileSync(said, `(answered ${JSON.stringify(key)})\n`);
+      }
+      continue;
+    }
+    if (key === "\r") {
+      if (busy || box === "") continue;
+      take(box);
+      box = "";
+    } else if (key === "\x7f") box = box.slice(0, -1);
+    else if (key === "\x1b") {
+      clearTimeout(busy);
+      busy = null;
+      record();
+    } else if (key >= " ") box += key;
+  }
+  draw();
+});
+record();
+draw();
+setInterval(() => undefined, 1 << 30);

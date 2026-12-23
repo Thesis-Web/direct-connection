@@ -57,6 +57,13 @@ test("the three ghost tabs are there, and the one to Arch can be turned off", ()
   assert.match(script, /\$\('#archTab'\)\.hidden = mem\.get\('archTab', true\) === false/);
 });
 
+test("the window of a worker clears it and hands it a handler, by a button and its key", () => {
+  assert.match(local, /'data-key': 'Alt⇧C'[^\n]*'Clear and hand over'/);
+  assert.match(local, /post\('clear', \{ worker: arg, handler/);
+  assert.match(local, /e\.altKey && e\.shiftKey && e\.code === 'KeyC'/);
+  assert.match(local, /post\('start', \{ worker/);
+});
+
 test("the window on the PC talks to the PC only", () => {
   assert.doesNotMatch(local, /https?:\/\/|\/direct\//);
 });
