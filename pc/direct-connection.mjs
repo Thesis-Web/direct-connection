@@ -684,6 +684,23 @@ async function readArch() {
             sections: [...parts].map(([name, [pass, of]]) => [name, pass, of]),
             verdicts: [judged, last],
         });
+        // Owner, 12-23: "a log of the verdicts like everything else". Read here, shown in the window of this PC like
+        // the other logs, each with the way to its stack in Arch; the tick carries the count only.
+        const judgedRows = all.filter(({ verdict }) => verdict).sort((a, b) => String(a.verdict.stamp ?? "").localeCompare(String(b.verdict.stamp ?? "")));
+        const entries = judgedRows.map(({ id, verdict: v }) => ({
+            text: `${id} · ${v.v}${v.of !== undefined ? ` ${v.met}/${v.of}` : ""}${v.stale ? " · stale" : ""}${v.disputed ? " · disputed" : ""}`,
+            at: /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(v.stamp ?? "") ? `${v.stamp.replace(" ", "T")}Z` : undefined,
+            more: [`by ${v.by ?? "?"} on r${v.rev ?? "?"}`, v.word ? `${v.word} taken on the builder's word` : "", v.marked?.why ? `marked stale by ${v.marked.by}: ${v.marked.why}` : ""].filter(Boolean).join(" · "),
+            link: `${String(config.arch.url).replace(/\/+$/, "")}/arch/#stack=${encodeURIComponent(archIn.id)}`,
+        }));
+        if (seen.verdicts === undefined) saw("verdicts", entries.length);
+        set("signal:verdicts", {
+            label: "Verdicts",
+            n: entries.length,
+            fresh: Math.max(0, entries.length - (seen.verdicts ?? 0)),
+            from: `Arch · ${stack}`,
+            entries: entries.slice(-200),
+        });
     }
     catch {
         // Arch did not answer: the last that was read stays, with its time.

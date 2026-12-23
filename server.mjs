@@ -54,6 +54,19 @@ function keepStacks() {
 }
 const stacksOf = (account) => (Object.hasOwn(keelStacks, account) ? keelStacks[account] : (keelStacks[account] = []));
 const shown = (list) => ({ stacks: list.map(({ id, name, arch }) => ({ id, name, arch })) });
+// The layout of Keel's page for each account (owner 12-23: "storing the setup on the parents direct connection"):
+// which handler is in each of the eight places, and whether the Arch tab shows. Nothing else is kept with it.
+const layoutsFile = join(data, "layouts.json");
+let layouts = {};
+try {
+  layouts = JSON.parse(readFileSync(layoutsFile, "utf8"));
+} catch (error) {
+  if (error.code !== "ENOENT") throw error;
+}
+function keepLayouts() {
+  writeFileSync(`${layoutsFile}.next`, JSON.stringify(layouts, null, 1), { mode: 0o600 });
+  renameSync(`${layoutsFile}.next`, layoutsFile);
+}
 
 class Refused extends Error {
   constructor(status, text) {
@@ -207,6 +220,26 @@ const routes = {
     stack.arch = archOf(list, body.arch, stack);
     keepStacks();
     return shown(list);
+  },
+  "GET /direct/layout": ({ req }) => {
+    const { account } = sessionOf(req);
+    return { layout: Object.hasOwn(layouts, account) ? layouts[account] : null };
+  },
+  "POST /direct/layout": ({ req, body }) => {
+    const { account } = sessionOf(req);
+    const next = {};
+    if (body.slots !== undefined) {
+      const fine = Array.isArray(body.slots) && body.slots.length <= 8 && body.slots.every((r) => typeof r === "string" && r.length <= 40 && !/[\p{Cc}]/u.test(r));
+      if (!fine) throw new Refused(400, "A layout is up to eight handler names of up to 40 letters.");
+      next.slots = body.slots;
+    }
+    if (body.archTab !== undefined) {
+      if (typeof body.archTab !== "boolean") throw new Refused(400, "Whether the Arch tab shows is yes or no.");
+      next.archTab = body.archTab;
+    }
+    layouts[account] = next;
+    keepLayouts();
+    return {};
   },
   // The PC: its tick.
   "POST /direct/ping": ({ req, body }) => {

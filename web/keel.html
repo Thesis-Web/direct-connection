@@ -273,8 +273,25 @@ function enter() {
   $('#lock').hidden = true;
   $('#main').hidden = false;
   draw();
+  void readLayout();
   void readArch();
   void ticks();
+}
+// The layout (owner 12-23: "storing the setup on the parents direct connection"): kept on the site for the account, so
+// another browser starts from it; this browser's copy is the fallback, and becomes the account's when it has none.
+async function readLayout() {
+  const got = await send('/direct/layout').catch(() => null);
+  if (!got) return;
+  if (!got.layout) {
+    if (mem.get('slots', null) || mem.get('archTab', null) !== null) keepLayout();
+    return;
+  }
+  if (Array.isArray(got.layout.slots)) mem.set('slots', got.layout.slots);
+  if (typeof got.layout.archTab === 'boolean') mem.set('archTab', got.layout.archTab);
+  draw();
+}
+function keepLayout() {
+  void send('/direct/layout', { slots: mem.get('slots', []).slice(0, 8).map((r) => String(r ?? '')), archTab: mem.get('archTab', true) !== false }).catch(() => toast('The layout is kept in this browser only: the site did not take it.'));
 }
 
 // ---- the ticks of the PC. The page asks once and is answered when something
@@ -370,7 +387,7 @@ function openHere(path, name) {
 const openWorker = (w) => openHere('/w/' + encodeURIComponent(w.worker), 'keel-' + w.worker);
 const openArch = () => { location.href = '/arch/' + (archStack ? '#stack=' + encodeURIComponent(archStack.id) : keelStack ? '#keel=' + encodeURIComponent(keelStack.id) : ''); };
 function openSignal(key) {
-  if (key === 'verdicts') {
+  if (key === 'verdicts' && !tick?.signals?.verdicts) {
     if (tick?.stack) mem.set('verdicts', tick.stack.verdicts[1]);
     draw();
     return openArch();
@@ -416,10 +433,10 @@ function draw() {
     ...ORDER.filter((r) => t.tokens[r]).map((r) => el('span', { class: r }, el('i', {}, r + ' '), el('strong', {}, num(t.tokens[r])))),
   ].filter(Boolean) : [el('span', {}, tick ? 'Your PC runs ' + tick.build + '. Its numbers show on that project.' : 'The numbers of the build come from your PC, by Direct Connection.')]));
   $('#tools').replaceChildren(...SIGNALS.map(([key, label, k]) => {
-    const [n, fresh] = key === 'verdicts' ? [stack?.verdicts[0] ?? 0, stack && stack.verdicts[1] > mem.get('verdicts', '') ? 1 : 0]
+    const [n, fresh] = key === 'verdicts' && !t?.signals?.verdicts ? [stack?.verdicts[0] ?? 0, stack && stack.verdicts[1] > mem.get('verdicts', '') ? 1 : 0]
       : key === 'questions' ? [(t?.signals[key]?.[0] ?? 0) + workers().filter((w) => w.state === 'ask').length, workers().filter((w) => w.state === 'ask').length]
       : t?.signals[key] ?? [0, 0];
-    return el('button', { type: 'button', 'data-key': k, class: fresh ? 'new' : '', title: key === 'verdicts' ? 'The verdicts, in Arch' : fresh ? fresh + ' you have not seen' : '', onclick: () => openSignal(key) }, label, el('b', {}, String(n)));
+    return el('button', { type: 'button', 'data-key': k, class: fresh ? 'new' : '', title: key === 'verdicts' && !t?.signals?.verdicts ? 'The verdicts, in Arch' : fresh ? fresh + ' you have not seen' : '', onclick: () => openSignal(key) }, label, el('b', {}, String(n)));
   }));
   $('#agents').replaceChildren(...(workers().length ? workers().slice().sort((a, b) => ORDER.indexOf(a.role) - ORDER.indexOf(b.role)).map((w) =>
     el('button', { type: 'button', class: w.role + ' ' + w.state, title: 'Open the window of ' + w.worker, onclick: () => openWorker(w) }, el('span', { class: 'light' }), w.worker, el('small', {}, doing(w))))
@@ -581,6 +598,7 @@ function pickBox(i) {
     const now = slots();
     now[i] = name;
     mem.set('slots', now);
+    keepLayout();
     $('#dlg').close();
     draw();
   } }, 'Put here'))));
@@ -604,7 +622,7 @@ function connectBox() {
 }
 function settingsBox() {
   box('Settings',
-    el('label', { class: 'row' }, 'Show the Arch tab on the left', el('input', { type: 'checkbox', checked: mem.get('archTab', true), onchange: (e) => { mem.set('archTab', e.target.checked); draw(); } })),
+    el('label', { class: 'row' }, 'Show the Arch tab on the left', el('input', { type: 'checkbox', checked: mem.get('archTab', true), onchange: (e) => { mem.set('archTab', e.target.checked); keepLayout(); draw(); } })),
     el('div', { class: 'row' }, 'Agents, levels and flows', el('button', { type: 'button', onclick: fullBox }, 'Open')),
     el('div', { class: 'row' }, paired ? 'A PC is connected to this account' : 'No PC is connected to this account', el('span', {}, el('button', { type: 'button', onclick: connectBox }, 'Connect a PC'), ' ', paired ? el('button', { type: 'button', onclick: async () => { await send('/direct/forget', {}).catch((e) => toast(e.message)); $('#dlg').close(); } }, 'Disconnect') : null)));
 }
