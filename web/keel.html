@@ -122,12 +122,12 @@ code.cmd { display: block; margin: 6px 0 10px; padding: 9px 11px; background: #0
 /* the door, as the door of Arch */
 #lock { height: 100dvh; display: grid; place-items: center; overflow: auto; position: relative; isolation: isolate; background: radial-gradient(ellipse at 50% 42%, #0e1430 0%, #080b17 52%, #04060b 100%); }
 #lock::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0.6; background-image: radial-gradient(1px 1px at 8% 14%, #fff, transparent), radial-gradient(1px 1px at 22% 72%, #cfe0ff, transparent), radial-gradient(1.5px 1.5px at 37% 28%, #fff, transparent), radial-gradient(1px 1px at 63% 12%, #e8d8ff, transparent), radial-gradient(1px 1px at 81% 84%, #fff, transparent), radial-gradient(1.5px 1.5px at 93% 22%, #cfe0ff, transparent), radial-gradient(1px 1px at 16% 42%, #fff, transparent), radial-gradient(1px 1px at 71% 62%, #fff, transparent); }
-#door { display: grid; justify-items: center; gap: 16px; padding: 24px; text-align: center; }
+#door { display: grid; justify-items: center; gap: 16px; padding: 24px; text-align: center; width: 100%; max-width: 640px; box-sizing: border-box; }
 .nebula { width: min(30vmin, 240px); aspect-ratio: 1; background: url(/direct/nebula.jpg) center / cover; -webkit-mask-image: radial-gradient(circle closest-side, #000 60%, transparent 100%); mask-image: radial-gradient(circle closest-side, #000 60%, transparent 100%); }
 .doorname { margin: 0; color: #a7b0c7; font-size: 13px; letter-spacing: 3px; text-transform: uppercase; }
 .doorline { margin: 0; font-size: clamp(22px, 2.5vw, 31px); font-weight: 600; letter-spacing: -0.4px; color: #e8eefc; max-width: 22em; }
 .doorsub { margin: 0; max-width: 37em; color: #a7b0c7; font-size: 15px; line-height: 1.6; }
-#login { text-align: left; background: rgba(18, 23, 34, 0.92); }
+#login { text-align: left; background: rgba(18, 23, 34, 0.92); width: 100%; max-width: 440px; box-sizing: border-box; }
 #login button { width: 100%; padding: 11px; font-size: 15px; }
 #loginError:empty { display: none; }
 @media (max-width: 1000px) {
