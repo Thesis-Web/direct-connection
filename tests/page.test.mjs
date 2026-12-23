@@ -115,3 +115,11 @@ test("when the site was renewed after the page loaded, the header says so, and a
 test("a restart of the site does not send the page to the door: it signs in to the site again with the sign-in it holds", () => {
   assert.match(script, /error\.status === 401[\s\S]{0,160}send\('\/direct\/in', \{ token \}\)/);
 });
+
+test("on a phone the line of the update is short, so the header keeps its buttons", () => {
+  const at = page.indexOf("@media (max-width: 600px)");
+  const phone = page.slice(at, page.indexOf("\n}", at));
+  assert.match(phone, /#news \{ font-size: 0;[^}]*\}/);
+  assert.match(phone, /#news::before \{ content: 'Site updated ↻';[^}]*\}/);
+  assert.match(phone, /header:has\(#news:not\(\[hidden\]\)\) #project \{ display: none; \}/, "the name of the stack gives way while the line shows");
+});
