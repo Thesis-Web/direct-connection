@@ -183,3 +183,10 @@ test("a pane says again why it is empty when the reason changes, not only when i
 test("the Arch tab on a Keel stack with no Arch stack opens Arch on it, by its id", () => {
   assert.match(script, /const openArch = \(\) => \{[^\n]*'#keel=' \+ encodeURIComponent\(keelStack\.id\)/);
 });
+
+test("the same handler at a new revision keeps its pane where it was: its scroll and its marked card (the 30 s refresh)", () => {
+  const draw = fn("drawPanes");
+  assert.match(draw, /pane\.role === role && pane\.why === why/);
+  assert.match(draw, /pane\.body\.scrollTop = top/);
+  assert.match(draw, /mark\(pane, was\)/);
+});
