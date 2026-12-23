@@ -1,0 +1,886 @@
+#!/usr/bin/env node
+// Direct Connection, the half on the user's own machine. It watches the build
+// here (tmux windows, the logs of Claude Code, headless workers, the logs of
+// the build, the git), and serves it here, on localhost: the screens of the
+// workers, the prompts typed to them and the texts of the logs never leave
+// this machine. To the site it sends one small thing, the tick: which lights
+// are on, on which line of the spec, and counts. The site can send it nothing:
+// it only answers a tick, so nobody on the web can type to a worker.
+//
+//   node direct-connection.mjs [config file]
+//
+// It dials out and opens no port but one on localhost. Two things are looked
+// at on a clock, since nothing trips for them: the revision of the stack in
+// Arch, and a log on a Windows drive seen from WSL.
+import { closeSync, createReadStream, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, watch, watchFile, writeFileSync } from "node:fs";
+import { homedir, hostname, tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+import { connect as dial } from "node:net";
+import { createServer } from "node:http";
+
+const home = process.env.DIRECT_HOME || join(homedir(), ".config", "direct-connection");
+mkdirSync(home, { recursive: true, mode: 0o700 });
+const configFile = process.argv[2] ?? join(home, "config.json");
+if (!existsSync(configFile)) {
+  console.error(`Write your config first: ${configFile}. config.example.json shows it.`);
+  process.exit(2);
+}
+const config = { seats: [], logs: {}, since: "2000-01-01T00:00:00Z", build: "", ...JSON.parse(readFileSync(configFile, "utf8")) };
+const site = config.site.replace(/\/+$/, "");
+const port = config.port ?? 8797;
+const passOf = (path) => readFileSync(path, "utf8").split("\n")[0].replace(/\r$/, "");
+const kept = (name, none) => {
+  try {
+    return JSON.parse(readFileSync(join(home, name), "utf8"));
+  } catch {
+    return none;
+  }
+};
+const keep = (name, value) => {
+  writeFileSync(join(home, `${name}.next`), JSON.stringify(value), { mode: 0o600 });
+  renameSync(join(home, `${name}.next`), join(home, name));
+};
+
+// ---- what is known here, handed to the windows open on this machine
+const things = new Map();
+const open_ = new Set();
+const tell = (name, data) => {
+  for (const { res } of open_) res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
+};
+function set(key, value) {
+  if (JSON.stringify(things.get(key) ?? null) === JSON.stringify(value)) return;
+  if (value === null) things.delete(key);
+  else things.set(key, value);
+  tell("set", [[key, value]]);
+  tickSoon();
+}
+// ---- the workers
+const seats = new Map();
+const logs = new Map();
+const roleOf = new Map(config.seats.map(({ seat, role }) => [seat, role]));
+const nameIs = new Map(config.seats.flatMap(({ seat, names }) => (names ?? []).map((name) => [name, seat])));
+const nameOf = (path) => path.split("/").at(-1) ?? path;
+const short = (text) => text.length > 110 ? `${text.slice(0, 109)}…` : text;
+// What a tool call is, in a few words.
+function actOf(name, input) {
+    const at = (key) => typeof input[key] === "string" ? input[key] : "";
+    if (name === "Bash")
+        return short(at("description") || at("command"));
+    if (name === "Read")
+        return short(`Reading ${nameOf(at("file_path"))}`);
+    if (name === "Edit" || name === "Write") {
+        return short(`Writing ${nameOf(at("file_path"))}`);
+    }
+    if (name === "SendMessage")
+        return short(`Message to ${at("to")}`);
+    return short(`${name} ${at("description") || at("pattern") || at("query")}`);
+}
+function readEntry(log, line, live) {
+    // Most of a log is what tools gave back: it is passed over unread.
+    if (!line.includes('"type":"assistant"') &&
+        !line.includes('"custom-title"') &&
+        !(live && line.includes('"type":"user"'))) {
+        return;
+    }
+    let entry;
+    try {
+        entry = JSON.parse(line);
+    }
+    catch {
+        return;
+    }
+    if (entry.type === "custom-title")
+        log.name = entry.customTitle ?? log.name;
+    const message = entry.message;
+    if (!message)
+        return;
+    if (entry.type === "user" && live && !entry.isMeta) {
+        const said = typeof message.content === "string"
+            ? message.content
+            : (message.content ?? [])
+                .filter(({ type }) => type === "text")
+                .map(({ text }) => text ?? "")
+                .join(" ");
+        if (said.trim() === "" || said.startsWith("<"))
+            return;
+        const file = /\/([\w.-]+)\.md\b/.exec(said);
+        live.task = file ? file[1] : short(said.replace(/\s+/g, " "));
+        live.steps = 0;
+        live.since = entry.timestamp ?? "";
+        return;
+    }
+    if (entry.type !== "assistant")
+        return;
+    const { id, usage, content, model } = message;
+    if (id && usage && model !== "<synthetic>") {
+        const now = [
+            (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0),
+            usage.cache_read_input_tokens ?? 0,
+            usage.output_tokens ?? 0,
+        ];
+        const before = log.usage.get(id) ?? [0, 0, 0];
+        log.usage.set(id, now);
+        log.sum.fresh += now[0] - before[0];
+        log.sum.reread += now[1] - before[1];
+        log.sum.out += now[2] - before[2];
+        if (live) {
+            live.window = now[0] + now[1];
+            live.model = model ?? live.model;
+        }
+    }
+    if (!live || typeof content === "string")
+        return;
+    for (const part of content ?? []) {
+        if (part.type === "tool_use") {
+            live.act = actOf(part.name ?? "", part.input ?? {});
+            live.steps += 1;
+            const ids = JSON.stringify(part.input ?? {}).match(/\bE\d+\.\d+\b/g);
+            if (ids)
+                live.id = ids[ids.length - 1];
+        }
+        else if (part.type === "text" && part.text) {
+            live.act = short(part.text.replace(/\s+/g, " "));
+        }
+    }
+}
+const transcripts = join(homedir(), ".claude", "projects");
+const liveOf = (path) => {
+    const session = basename(path, ".jsonl");
+    return [...seats.values()].find((one) => one.session === session) ?? null;
+};
+// Reads what was added to a log since the last time.
+function readLog(path) {
+    let log = logs.get(path);
+    if (!log) {
+        log = {
+            at: 0,
+            rest: "",
+            name: "",
+            seat: "",
+            usage: new Map(),
+            sum: { fresh: 0, reread: 0, out: 0 },
+        };
+        logs.set(path, log);
+    }
+    let fd;
+    try {
+        fd = openSync(path, "r");
+    }
+    catch {
+        return;
+    }
+    const live = liveOf(path);
+    // A log read while its seat lives is that seat's for good, whatever the
+    // session was named and also after the seat is cleared.
+    if (live)
+        log.seat = live.seat;
+    const chunk = Buffer.alloc(1 << 20);
+    const held = log.rest === "" ? [] : [Buffer.from(log.rest, "latin1")];
+    try {
+        const { size } = fstatSync(fd);
+        while (log.at < size) {
+            const n = readSync(fd, chunk, 0, chunk.length, log.at);
+            if (n === 0)
+                break;
+            log.at += n;
+            held.push(Buffer.from(chunk.subarray(0, n)));
+        }
+    }
+    finally {
+        closeSync(fd);
+    }
+    const whole = Buffer.concat(held);
+    const last = whole.lastIndexOf(10);
+    log.rest = whole.subarray(last + 1).toString("latin1");
+    if (last === -1)
+        return;
+    for (const line of whole.subarray(0, last).toString("utf8").split("\n")) {
+        readEntry(log, line, live);
+    }
+}
+function putSeat(one) {
+    set(`worker:${one.seat}`, {
+        worker: one.seat,
+        role: one.role,
+        kind: "tmux",
+        status: one.status,
+        model: one.model,
+        act: one.act,
+        task: one.task,
+        id: one.id,
+        steps: one.steps,
+        window: one.window,
+        since: one.since,
+    });
+}
+function putTokens() {
+    const by = {};
+    for (const [path, log] of logs) {
+        const name = log.seat || liveOf(path)?.seat || (nameIs.get(log.name) ?? log.name);
+        const { sum } = log;
+        const role = roleOf.get(name);
+        if (!role)
+            continue;
+        const own = (by[name] ??= { role, fresh: 0, reread: 0, out: 0 });
+        own.fresh += sum.fresh;
+        own.reread += sum.reread;
+        own.out += sum.out;
+    }
+    for (const [name, { state }] of headless) {
+        by[name] = {
+            role: String(state.role),
+            fresh: Number(state.fresh),
+            reread: Number(state.reread),
+            out: Number(state.out),
+        };
+    }
+    set("tokens", { since: config.since, by });
+}
+let tokensDue = false;
+function tokensSoon() {
+    if (tokensDue)
+        return;
+    tokensDue = true;
+    setTimeout(() => {
+        tokensDue = false;
+        putTokens();
+    }, 1000);
+}
+// The seats that live: the status files Claude Code keeps, one for each
+// process, where the process is that of the tmux window of a seat.
+const sessions = join(homedir(), ".claude", "sessions");
+async function readSessions() {
+    const found = new Set();
+    const panes = new Map();
+    try {
+        const all = await tmux("list-panes", "-a", "-F", "#{pane_pid} #S");
+        for (const line of all.trim().split("\n")) {
+            const at = line.indexOf(" ");
+            panes.set(Number(line.slice(0, at)), line.slice(at + 1));
+        }
+    }
+    catch {
+        // no tmux runs: no seat lives
+    }
+    for (const name of readdirSync(sessions)) {
+        if (!name.endsWith(".json"))
+            continue;
+        try {
+            const one = JSON.parse(readFileSync(join(sessions, name), "utf8"));
+            const stat = readFileSync(`/proc/${one.pid}/stat`, "utf8");
+            const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+            if (one.procStart && one.procStart !== fields[19])
+                continue;
+            // The window of the seat runs the session, or a shell that runs it.
+            const seat = panes.get(one.pid) ?? panes.get(Number(fields[1])) ?? "";
+            const role = roleOf.get(seat);
+            if (!role)
+                continue;
+            found.add(seat);
+            let seen = seats.get(seat);
+            if (!seen || seen.session !== one.sessionId) {
+                seen = {
+                    seat,
+                    role,
+                    session: one.sessionId,
+                    status: "",
+                    model: "",
+                    act: "",
+                    task: "",
+                    id: "",
+                    steps: 0,
+                    window: 0,
+                    since: "",
+                };
+                seats.set(seat, seen);
+                // Its log is read again from the start, now as the log of a live seat.
+                for (const path of logs.keys()) {
+                    if (basename(path, ".jsonl") === one.sessionId) {
+                        logs.delete(path);
+                        readLog(path);
+                    }
+                }
+            }
+            seen.status = one.status ?? "idle";
+            putSeat(seen);
+        }
+        catch {
+            // a file half written, or a process that is gone
+        }
+    }
+    for (const seat of seats.keys()) {
+        if (found.has(seat))
+            continue;
+        seats.delete(seat);
+        set(`worker:${seat}`, null);
+    }
+}
+const headless = new Map();
+const sockets = join(process.env.XDG_RUNTIME_DIR || tmpdir(), "keel-wire");
+mkdirSync(sockets, { recursive: true, mode: 0o700 });
+function readSockets() {
+    for (const name of readdirSync(sockets)) {
+        const worker = basename(name, ".sock");
+        if (!name.endsWith(".sock") || headless.has(worker))
+            continue;
+        const socket = dial(join(sockets, name));
+        const own = { socket, state: {}, lines: [], asked: new Map() };
+        headless.set(worker, own);
+        createInterface({ input: socket }).on("line", (line) => {
+            const got = JSON.parse(line);
+            if (got.ask !== undefined)
+                own.asked.get(got.ask)?.(got);
+            if (got.add) {
+                own.lines.push(...got.add);
+                own.lines.splice(0, own.lines.length - 4000);
+                trip(worker);
+            }
+            if (got.state) {
+                own.state = got.state;
+                const { act, id, steps, window, model, role, since } = got.state;
+                set(`worker:${worker}`, {
+                    worker,
+                    role,
+                    kind: "headless",
+                    status: "busy",
+                    model,
+                    act,
+                    task: "",
+                    id,
+                    steps,
+                    window,
+                    since,
+                });
+                tokensSoon();
+            }
+        });
+        socket.on("error", () => undefined);
+        socket.on("close", () => {
+            putTokens();
+            headless.delete(worker);
+            set(`worker:${worker}`, null);
+        });
+    }
+}
+// ---- screens
+// The window of a worker is sent only while somebody has it open.
+const watching = new Map();
+const tmux = (...args) => new Promise((done, failed) => {
+    execFile("tmux", args, { maxBuffer: 1 << 26 }, (error, out) => error ? failed(error) : done(out));
+});
+// Something moved in a window: its screen is read a moment later, once for
+// all that moved in that moment, and only the lines from the first that
+// differs are sent.
+function trip(worker) {
+    const own = watching.get(worker);
+    if (!own || own.due)
+        return;
+    own.due = true;
+    setTimeout(() => {
+        own.due = false;
+        void sendScreen(worker);
+    }, 120);
+}
+async function sendScreen(worker) {
+    const own = watching.get(worker);
+    if (!own)
+        return;
+    let now;
+    const open = headless.get(worker);
+    if (open)
+        now = open.lines.slice(-400);
+    else {
+        try {
+            const out = await tmux("capture-pane", "-p", "-e", "-t", `=${worker}:`);
+            now = out.replace(/\n+$/, "").split("\n");
+        }
+        catch {
+            now = ["This worker has no window."];
+        }
+    }
+    let from = 0;
+    while (from < now.length &&
+        from < own.sent.length &&
+        now[from] === own.sent[from]) {
+        from += 1;
+    }
+    if (from === now.length && now.length === own.sent.length)
+        return;
+    own.sent = now;
+    for (const { res, worker: open } of open_) {
+      if (open === worker) res.write(`event: screen\ndata: ${JSON.stringify(now)}\n\n`);
+    }
+}
+function watchWorker(worker) {
+    if (!seats.has(worker) && !headless.has(worker))
+        return;
+    const had = watching.get(worker);
+    if (had) {
+        had.sent = [];
+        trip(worker);
+        return;
+    }
+    let control = null;
+    if (seats.has(worker)) {
+        // A client of tmux in control mode: it reads, takes no size and no keys.
+        control = spawn("tmux", [
+            "-C",
+            "attach-session",
+            "-f",
+            "read-only,ignore-size",
+            "-t",
+            `=${worker}`,
+        ], { stdio: ["pipe", "pipe", "ignore"] });
+        control.stdout?.on("data", () => trip(worker));
+        control.on("error", () => undefined);
+    }
+    watching.set(worker, { control, sent: [], due: false });
+    trip(worker);
+}
+function unwatch(worker) {
+    watching.get(worker)?.control?.stdin?.end();
+    watching.get(worker)?.control?.kill();
+    watching.delete(worker);
+}
+// A prompt or a key, put in as if the user typed it at the machine.
+const keys = [
+    "Escape",
+    "Enter",
+    "Up",
+    "Down",
+    "Tab",
+    "1",
+    "2",
+    "3",
+    "4",
+    "y",
+    "n",
+];
+async function type(worker, text, key, ask) {
+    if (!config.type)
+        return { error: "Prompts are turned off in the config of Direct Connection on this PC." };
+    const open = headless.get(worker);
+    if (open) {
+        if (typeof text !== "string") {
+            return { error: "A headless worker takes prompts, not keys." };
+        }
+        return new Promise((done) => {
+            open.asked.set(ask, (reply) => {
+                open.asked.delete(ask);
+                done(reply);
+            });
+            open.socket.once("close", () => done({ error: "The worker has ended." }));
+            open.socket.write(`${JSON.stringify({ say: text, ask })}\n`);
+        });
+    }
+    if (!seats.has(worker))
+        return { error: `No living worker named ${worker}.` };
+    const to = `=${worker}:`;
+    if (typeof key === "string") {
+        if (!keys.includes(key))
+            return { error: "That key is not sent." };
+        await tmux("send-keys", "-t", to, key);
+        return { ok: true };
+    }
+    const buffer = `keel-${ask}`;
+    await tmux("set-buffer", "-b", buffer, "--", String(text));
+    await tmux("paste-buffer", "-p", "-d", "-b", buffer, "-t", to);
+    // The program takes in a paste before it takes the key that sends it.
+    await new Promise((done) => setTimeout(done, 250));
+    await tmux("send-keys", "-t", to, "Enter");
+    return { ok: true };
+}
+// ---- the build
+// Whether a file is on a Windows drive, whose changes trip nothing in WSL.
+const windows = (path) => path.startsWith("/mnt/");
+const waits = new Map();
+function onChange(path, run) {
+    const soon = () => {
+        clearTimeout(waits.get(path));
+        waits.set(path, setTimeout(run, 150));
+    };
+    if (windows(path))
+        watchFile(path, { interval: 5000 }, soon);
+    else {
+        // The folder is watched: a file that is written anew keeps its name only.
+        watch(dirname(path), (_event, name) => {
+            if (name === basename(path))
+                soon();
+        });
+    }
+    run();
+}
+const seen = kept("seen.json", {});
+function saw(key, n) {
+  seen[key] = n;
+  keep("seen.json", seen);
+}
+function readSignal(key, log) {
+    const entries = [];
+    if (log.path && existsSync(log.path)) {
+        const all = readFileSync(log.path, "utf8").split("\n");
+        const entry = log.entry ? new RegExp(log.entry) : null;
+        const only = log.only ? new RegExp(log.only, "i") : null;
+        const not = log.not ? new RegExp(log.not, "i") : null;
+        let last = null;
+        for (const line of all) {
+            if (log.json) {
+                try {
+                    const one = JSON.parse(line);
+                    entries.push({
+                        text: log.json
+                            .map((name) => String(one[name] ?? ""))
+                            .filter((part) => part !== "")
+                            .join(" · "),
+                        at: typeof one.time === "string" ? one.time : undefined,
+                    });
+                }
+                catch {
+                    // an empty line
+                }
+                continue;
+            }
+            const fits = entry?.exec(line);
+            if (fits) {
+                last = null;
+                if ((only && !only.test(line)) || not?.test(line))
+                    continue;
+                last = { text: fits[1] ?? line };
+                entries.push(last);
+            }
+            else if (/^#/.test(line))
+                last = null;
+            else if (last && (last.more ?? "").length < 700) {
+                last.more = `${last.more ?? ""}${line}\n`.trimStart();
+            }
+        }
+    }
+    if (seen[key] === undefined && key !== "requests") saw(key, entries.length);
+    set(`signal:${key}`, {
+        label: log.label,
+        n: entries.length,
+        fresh: Math.max(0, entries.length - (seen[key] ?? 0)),
+        from: log.path ? nameOf(log.path) : "",
+        entries: entries.slice(-40),
+    });
+}
+const git = (...args) => {
+    try {
+        return execFileSync("git", ["-C", config.repo, ...args], {
+            encoding: "utf8",
+            maxBuffer: 1 << 26,
+            stdio: ["ignore", "pipe", "ignore"],
+        });
+    }
+    catch {
+        return "";
+    }
+};
+function readGit() {
+    const remote = git("remote", "get-url", "origin").trim();
+    const web = /github\.com[:/](.+?)(\.git)?$/.exec(remote);
+    set("git", {
+        repo: basename(config.repo),
+        web: web ? `https://github.com/${web[1]}` : "",
+        branch: git("rev-parse", "--abbrev-ref", "HEAD").trim(),
+        ahead: Number(git("rev-list", "--count", "@{u}..HEAD").trim() || 0),
+        newest: git("log", "-1", "--format=%s").trim(),
+    });
+}
+let revision = 0;
+let archIn = null;
+async function archPost(verb, body) {
+    const { url } = config.arch;
+    const answer = await fetch(new URL(`/api/${verb}`, url), {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            "x-arch": "1",
+            ...(archIn ? { authorization: `Bearer ${archIn.token}` } : {}),
+        },
+        body: JSON.stringify(body),
+    });
+    if (answer.status === 401)
+        archIn = null;
+    if (answer.status !== 200)
+        throw new Error(`Arch answered ${answer.status}.`);
+    return (await answer.json());
+}
+async function readArch() {
+    try {
+        const { stack, user, passFile } = config.arch;
+        if (archIn === null) {
+            const signed = await archPost("login", {
+                name: user,
+                password: passOf(passFile),
+                cli: true,
+            });
+            const own = signed.stacks.find(({ title }) => title === stack);
+            if (!own)
+                throw new Error(`No stack ${stack}.`);
+            archIn = { token: String(signed.token), id: own.id };
+        }
+        const at = await archPost("revision", { stack: archIn.id });
+        if (at.rev === revision)
+            return;
+        const state = await archPost("state", { stack: archIn.id });
+        const all = state.rows.filter(({ id }) => /^E\d/.test(id));
+        revision = Number(state.rev);
+        // Only counts are kept: the verdicts stay in Arch. Section 0 is rules, and
+        // nothing of it is judged.
+        const parts = new Map();
+        let last = "", judged = 0;
+        for (const { id, verdict } of all) {
+            if (verdict) {
+                judged += 1;
+                if ((verdict.stamp ?? "") > last) last = verdict.stamp;
+            }
+            const name = id.slice(1).split(".")[0];
+            if (name === "0") continue;
+            const part = parts.get(name) ?? [0, 0];
+            part[1] += 1;
+            if (verdict?.v === "pass" && !verdict.stale) part[0] += 1;
+            parts.set(name, part);
+        }
+        set("stack", {
+            name: stack,
+            revision,
+            sections: [...parts].map(([name, [pass, of]]) => [name, pass, of]),
+            verdicts: [judged, last],
+        });
+    }
+    catch {
+        // Arch did not answer: the last that was read stays, with its time.
+    }
+}
+// ---- the tick: the one thing that goes to the site
+let key = kept("key.json", null);
+let sent = "", due = null, lastTick = 0;
+const isOn = ({ status }) => status === "busy" || status === "shell";
+const isAsking = ({ status }) => !["busy", "idle", "shell", ""].includes(status);
+const of = (prefix) => [...things].filter(([name]) => name.startsWith(prefix)).map(([, value]) => value);
+function tick() {
+  const workers = of("worker:").sort((a, b) => a.worker.localeCompare(b.worker));
+  const stack = things.get("stack"), repo = things.get("git"), counted = things.get("tokens")?.by ?? {};
+  const at = ["builder", "judge", "audit"].map((role) => workers.find((one) => one.role === role && isOn(one) && one.id)).find(Boolean);
+  const tokens = {};
+  let reread = 0;
+  for (const one of Object.values(counted)) {
+    tokens[one.role] = (tokens[one.role] ?? 0) + one.fresh + one.out;
+    reread += one.reread;
+  }
+  return {
+    build: config.build,
+    port,
+    workers: workers.map((one) => ({
+      worker: one.worker, role: one.role, kind: one.kind, id: one.id, step: one.steps, window: one.window,
+      state: isAsking(one) ? "ask" : isOn(one) ? "on" : "idle",
+    })),
+    working: at ? [at.id, at.worker] : null,
+    tokens, reread,
+    signals: Object.fromEntries([...things].filter(([name]) => name.startsWith("signal:")).map(([name, { n, fresh }]) => [name.slice(7), [n, fresh]])),
+    stack: stack ?? null,
+    git: repo ? { web: repo.web, branch: repo.branch, ahead: repo.ahead } : null,
+  };
+}
+// Sent when it changes, once a second at most, and every 25 seconds as a sign
+// of life.
+function tickSoon() {
+  if (due || !key) return;
+  due = setTimeout(async () => {
+    due = null;
+    const now = JSON.stringify(tick());
+    if (now === sent && Date.now() - lastTick < 24_000) return;
+    lastTick = Date.now();
+    try {
+      const answer = await fetch(`${site}/direct/ping`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${key.key}` },
+        body: now,
+      });
+      if (answer.status === 401) {
+        console.error("The site no longer knows this PC. Connect it again from the page of Keel.");
+        key = null;
+        keep("key.json", null);
+      }
+      sent = answer.status === 200 ? now : "";
+    } catch {
+      sent = "";
+    }
+    set("site", { on: sent !== "", account: key?.account ?? null });
+  }, 1000);
+}
+setInterval(tickSoon, 25_000);
+
+// ---- the server on localhost
+const ui = readFileSync(join(import.meta.dirname, "window.html"));
+const here = new Set([`localhost:${port}`, `127.0.0.1:${port}`]);
+const bodyOf = async (req) => {
+  let text = "";
+  for await (const chunk of req) {
+    text += chunk;
+    if (text.length > 1 << 20) throw new Error("Too long.");
+  }
+  return JSON.parse(text || "{}");
+};
+const ask = async (path, body) => {
+  const answer = await fetch(`${site}/direct/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const got = await answer.json();
+  if (answer.status !== 200) throw new Error(got.error);
+  return got;
+};
+let asks = 0;
+const posts = {
+  type: async ({ worker, text, key: one }) => {
+    const got = await type(String(worker), text, one, (asks += 1));
+    if (!got.ok) throw new Error(got.error);
+    return got;
+  },
+  earlier: async ({ worker }) => {
+    if (headless.has(worker)) return { lines: headless.get(worker).lines };
+    if (!seats.has(worker)) throw new Error(`No living worker named ${worker}.`);
+    const out = await tmux("capture-pane", "-p", "-e", "-S", "-1500", "-E", "-1", "-t", `=${worker}:`);
+    return { lines: out.replace(/\n+$/, "").split("\n") };
+  },
+  seen: ({ signal }) => {
+    const own = things.get(`signal:${signal}`);
+    if (own) {
+      saw(signal, own.n);
+      set(`signal:${signal}`, { ...own, fresh: 0 });
+    }
+    return {};
+  },
+  who: ({ code }) => ask("who", { code }),
+  pair: async ({ code }) => {
+    key = await ask("pair", { code, pc: hostname() });
+    keep("key.json", key);
+    sent = "";
+    tickSoon();
+    return { account: key.account };
+  },
+};
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url, `http://localhost:${port}`);
+  const answer = (status, body) => {
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(JSON.stringify(body));
+  };
+  // Only this machine, by its own name, and a call that changes something only
+  // from a page that was served here: no page of the web can type to a worker.
+  if (!here.has(req.headers.host)) return answer(403, { error: "Not here." });
+  if (req.method === "POST") {
+    if (req.headers.origin !== `http://${req.headers.host}`) return answer(403, { error: "Not from there." });
+    const run = Object.hasOwn(posts, url.pathname.slice(5)) && url.pathname.startsWith("/api/") ? posts[url.pathname.slice(5)] : null;
+    if (!run) return answer(404, { error: "Not found." });
+    try {
+      return answer(200, await run(await bodyOf(req)));
+    } catch (error) {
+      return answer(409, { error: error.message });
+    }
+  }
+  if (url.pathname === "/api/stream") {
+    if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin") return answer(403, { error: "Not from there." });
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+    const worker = url.searchParams.get("worker");
+    const one = { res, worker };
+    open_.add(one);
+    res.write(`event: set\ndata: ${JSON.stringify([...things])}\n\n`);
+    if (worker) watchWorker(worker);
+    res.on("close", () => {
+      open_.delete(one);
+      if (worker && ![...open_].some((other) => other.worker === worker)) unwatch(worker);
+    });
+    return;
+  }
+  res.writeHead(200, {
+    "content-type": "text/html; charset=utf-8",
+    "x-frame-options": "DENY",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors 'none'",
+  });
+  res.end(ui);
+});
+
+// ---- the start
+async function main() {
+    set("build", { name: config.build, since: config.since, type: config.type });
+    for (const [key, log] of Object.entries(config.logs)) {
+        if (log.path && existsSync(dirname(log.path))) {
+            onChange(log.path, () => readSignal(key, log));
+        }
+        else
+            readSignal(key, log);
+    }
+    if (config.repo) onChange(join(config.repo, ".git", "logs", "HEAD"), readGit);
+    mkdirSync(sessions, { recursive: true });
+    await readSessions();
+    let soon;
+    watch(sessions, () => {
+        clearTimeout(soon);
+        soon = setTimeout(() => void readSessions(), 60);
+    });
+    readSockets();
+    watch(sockets, () => setTimeout(readSockets, 100));
+    if (config.arch) {
+        void readArch();
+        setInterval(() => void readArch(), 30_000);
+    }
+    server.listen(port, "127.0.0.1", () => {
+        console.log(`Direct Connection is on: http://localhost:${port}/`);
+        console.log(key ? `Connected to ${key.account} on ${site}.` : `Not connected yet: sign in on ${site}/keel/ and press Connect this PC.`);
+    });
+    tickSoon();
+    // The logs of the build so far, for the tokens of each worker, a file at a
+    // time so that the rest goes on; and then each as it grows.
+    const since = Date.parse(config.since);
+    const folders = !existsSync(transcripts) ? [] : readdirSync(transcripts).filter((name) => statSync(join(transcripts, name)).isDirectory());
+    for (const folder of folders) {
+        const at = join(transcripts, folder);
+        const files = readdirSync(at).filter((name) => {
+            return (name.endsWith(".jsonl") && statSync(join(at, name)).mtimeMs >= since);
+        });
+        if (files.length === 0)
+            continue;
+        for (const name of files) {
+            if (!liveOf(join(at, name)) && !(await named(join(at, name))))
+                continue;
+            readLog(join(at, name));
+            const live = liveOf(join(at, name));
+            if (live)
+                putSeat(live);
+            await new Promise((done) => setImmediate(done));
+        }
+        watch(at, (_event, name) => {
+            if (!name?.endsWith(".jsonl"))
+                return;
+            const path = join(at, name);
+            const live = liveOf(path);
+            if (!live && !logs.has(path))
+                return;
+            readLog(path);
+            if (live)
+                putSeat(live);
+            tokensSoon();
+        });
+    }
+    putTokens();
+}
+// Whether a log is of a seat of the build, by the name near its start.
+async function named(path) {
+    const lines = createInterface({ input: createReadStream(path) });
+    let n = 0;
+    let found = false;
+    for await (const line of lines) {
+        const title = /"type":"custom-title","customTitle":"([^"]+)"/.exec(line);
+        if (title && (roleOf.has(title[1]) || nameIs.has(title[1])))
+            found = true;
+        n += 1;
+        if (title || n > 200)
+            break;
+    }
+    lines.close();
+    return found;
+}
+void main();

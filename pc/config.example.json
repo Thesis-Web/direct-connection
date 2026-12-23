@@ -1,0 +1,31 @@
+{
+  "site": "https://exnulla.com",
+  "port": 8797,
+  "build": "My build",
+  "since": "2026-12-01T00:00:00Z",
+  "type": true,
+  "repo": "/path/to/the/repo/of/the/build",
+  "seats": [
+    {
+      "seat": "builder",
+      "role": "builder"
+    },
+    {
+      "seat": "judge",
+      "role": "judge"
+    }
+  ],
+  "logs": {
+    "friction": {
+      "label": "Friction",
+      "path": "/path/to/friction-log.md",
+      "entry": "^### (.*)"
+    },
+    "requests": {
+      "label": "Requests"
+    },
+    "questions": {
+      "label": "Questions"
+    }
+  }
+}

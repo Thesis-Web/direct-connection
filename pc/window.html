@@ -1,0 +1,245 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Direct Connection</title><style>
+:root { color-scheme: dark; --bg: #101518; --box: #191f24; --line: #30383e; --dim: #a9b5bd; --a: #a2e9cf; --warn: #f6bd78; --bad: #ff8f87; --ink: #a2e9cf; font: 15px/1.5 system-ui, sans-serif; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: #a2e9cf2e; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: #eef2f3; -webkit-text-size-adjust: 100%; }
+button, input, textarea, select, a.btn { font: inherit; color: inherit; border: 1px solid #39444b; background: var(--box); border-radius: 7px; min-width: 0; }
+button, select, a.btn { cursor: pointer; padding: 7px 11px; font-size: 13px; font-weight: 550; text-decoration: none; }
+button:hover, button:focus-visible, select:hover, a.btn:hover, a.btn:focus-visible { border-color: var(--a); color: var(--a); }
+button:disabled { opacity: 0.45; cursor: auto; border-color: #39444b; color: inherit; }
+button.accent, .btn.accent { background: var(--a); border-color: var(--a); color: #0f2420; }
+button.accent:hover, .btn.accent:hover { color: #0f2420; background: #c2f8e4; }
+input, textarea { display: block; padding: 10px 12px; width: 100%; background: #0d1215; }
+input:focus, textarea:focus { outline: 1px solid var(--a); }
+label { display: block; color: var(--dim); margin: 10px 0; font-size: 14px; }
+label input { margin-top: 5px; color: white; font-size: 16px; }
+.grow { flex: 1; }
+.brand { font-size: 22px; font-weight: 680; letter-spacing: -0.7px; display: flex; align-items: center; gap: 8px; }
+.brand b { color: #14201f; background: var(--a); font: 700 29px/30px system-ui; display: inline-block; width: 30px; text-align: center; border-radius: 9px; }
+small, .mono, .key, .doing { font: 12px/1.5 ui-monospace, Consolas, monospace; }
+small, p { color: var(--dim); }
+p { margin: 8px 0 16px; font-size: 14px; }
+.warn { color: var(--warn); }
+.bad { color: var(--bad); }
+.key { color: var(--ink); font-weight: 650; letter-spacing: 0.2px; }
+.tiny { font-size: 12px; padding: 3px 7px; border-radius: 5px; }
+.box, dialog { padding: 24px; background: #171e23; border: 1px solid #37434a; border-radius: 14px; width: min(94vw, 440px); }
+h1 { font-size: 25px; margin: 0.6em 0 0.2em; letter-spacing: -0.6px; }
+h2 { font-size: 19px; margin: 0; overflow-wrap: anywhere; }
+[data-key]::after { content: attr(data-key); margin-left: 7px; padding: 0 5px; font: 600 10.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.02em; border: 1px solid currentColor; border-radius: 4px; opacity: 0.6; display: inline-block; }
+@media (hover: none), (max-width: 1000px) { [data-key]::after { content: none !important; } }
+.builder { --ink: #96c4fa; } .audit { --ink: #94daca; } .judge { --ink: #c1adf7; } .orch { --ink: #e4ca94; } .observer { --ink: #f3a98f; } .arch { --ink: #a9d98a; }
+.light { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #48545c; flex: none; }
+.on .light { background: var(--ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 22%, transparent), 0 0 12px var(--ink); animation: beat 1.8s ease-in-out infinite; }
+.ask .light { background: var(--warn); box-shadow: 0 0 12px var(--warn); }
+.light.good { background: #5fba7d; } .light.off { background: var(--bad); }
+@keyframes beat { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+
+html, body { height: 100%; }
+body { display: flex; flex-direction: column; }
+header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #151b20; border-bottom: 1px solid var(--line); }
+header h2 { color: var(--ink); font-size: 16px; }
+main { flex: 1; min-height: 0; overflow: auto; padding: 4px 18px 20px; scrollbar-width: thin; }
+pre { flex: 1; margin: 0; padding: 10px 14px; overflow: auto; background: #0a0e10; color: #d5dce0; font: 13px/1.38 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre; scrollbar-width: thin; }
+pre.headless { white-space: pre-wrap; overflow-wrap: anywhere; }
+#keys { display: flex; gap: 6px; padding: 8px 12px 0; align-items: center; flex-wrap: wrap; }
+form { display: flex; gap: 8px; padding: 8px 12px 12px; align-items: flex-end; }
+textarea { flex: 1; height: 44px; resize: none; }
+form button { padding: 11px 16px; }
+#msg { margin: 0; padding: 0 14px 8px; }
+#msg:empty { display: none; }
+.row { display: flex; gap: 12px; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--line); color: #e0e6eb; font-size: 14px; overflow-wrap: anywhere; }
+.row > span:nth-child(2) { flex: 1; }
+.row a { color: var(--ink); font-weight: 650; }
+.entry { padding: 11px 0 11px 12px; border-bottom: 1px solid var(--line); color: #e0e6eb; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.entry.new { box-shadow: inset 3px 0 var(--warn); }
+.entry small { display: block; }
+table { border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; } td, th { text-align: right; padding: 5px 18px 5px 0; border-bottom: 1px solid var(--line); } td:first-child, th:first-child { text-align: left; color: var(--ink); } th { color: var(--dim); font-size: 12.5px; }
+</style></head><body><header><a href="/" class="brand" style="color:inherit;text-decoration:none"><b>⌁</b></a><h2 id="title">Direct Connection</h2><span class="light" id="light"></span><small id="state"></small><span class="grow"></span><small>On this PC only</small></header>
+<script>
+'use strict';
+const $ = (q) => document.querySelector(q);
+function el(tag, props = {}, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) typeof v === 'function' ? node.addEventListener(k.slice(2), v) : typeof v === 'boolean' ? (node[k] = v) : v !== undefined && node.setAttribute(k, v);
+  node.append(...kids.filter((x) => x !== null && x !== undefined));
+  return node;
+}
+const num = (v) => v >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? Math.round(v / 1e3) + 'k' : String(v || 0);
+const post = async (path, body) => {
+  const res = await fetch('/api/' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const got = await res.json();
+  if (!res.ok) throw Error(got.error);
+  return got;
+};
+const things = new Map();
+const of = (p) => [...things].filter(([k]) => k.startsWith(p)).map(([, v]) => v);
+const word = (w) => !w ? 'ended' : w.status === 'busy' || w.status === 'shell' ? 'working' : w.status === 'idle' || !w.status ? 'idle' : 'needs you';
+const cls = (w) => ({ working: 'on', 'needs you': 'ask' })[word(w)] ?? '';
+const [, view, raw = ''] = location.pathname.split('/');
+const arg = decodeURIComponent(raw);
+let paint = () => {}, screen = () => {};
+      const COLORS = [
+        "#3b444a",
+        "#ff8f87",
+        "#7fdca6",
+        "#f0c674",
+        "#82b1ff",
+        "#d6a8ff",
+        "#7fd6dc",
+        "#d5dce0",
+        "#7a868e",
+        "#ffaba5",
+        "#a5edc2",
+        "#ffe0a0",
+        "#a9caff",
+        "#e6c8ff",
+        "#a8ecf0",
+        "#ffffff",
+      ];
+      const color = (v) =>
+        v < 16
+          ? COLORS[v]
+          : v < 232
+            ? `rgb(${[36, 6, 1].map((d) => {
+                const c = Math.floor((v - 16) / d) % 6;
+                return c ? 55 + c * 40 : 0;
+              })})`
+            : `rgb(${[0, 0, 0].map(() => 8 + (v - 232) * 10)})`;
+      // A line of a terminal, its colours as spans; every text goes in as text.
+      function ansi(line, pen) {
+        const out = document.createElement("div");
+        line = line.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "");
+        let last = 0;
+        const add = (text) => {
+          text = text
+            .replace(/\x1b\[[\d;?]*[A-Za-ln-z]/g, "")
+            .replace(/[\x00-\x08\x0b-\x1f]/g, "");
+          if (!text) return;
+          const span = document.createElement("span");
+          span.textContent = text;
+          let { fg, bg } = pen;
+          if (pen.inverse) [fg, bg] = [bg ?? "#0a0e10", fg ?? "#d5dce0"];
+          if (fg) span.style.color = fg;
+          if (bg) span.style.background = bg;
+          if (pen.bold) span.style.fontWeight = "700";
+          if (pen.dim) span.style.opacity = "0.6";
+          if (pen.italic) span.style.fontStyle = "italic";
+          if (pen.under) span.style.textDecoration = "underline";
+          out.append(span);
+        };
+        for (const match of line.matchAll(/\x1b\[([\d;:]*)m/g)) {
+          add(line.slice(last, match.index));
+          last = match.index + match[0].length;
+          const codes = match[1].split(/[;:]/).map(Number);
+          for (let i = 0; i < codes.length; i += 1) {
+            const c = codes[i];
+            if (c === 0) for (const key of Object.keys(pen)) delete pen[key];
+            else if (c === 1) pen.bold = true;
+            else if (c === 2) pen.dim = true;
+            else if (c === 3) pen.italic = true;
+            else if (c === 4) pen.under = true;
+            else if (c === 7) pen.inverse = true;
+            else if (c === 22) {
+              delete pen.bold;
+              delete pen.dim;
+            } else if (c === 23) delete pen.italic;
+            else if (c === 24) delete pen.under;
+            else if (c === 27) delete pen.inverse;
+            else if (c === 38 || c === 48) {
+              const at = c === 38 ? "fg" : "bg";
+              if (codes[i + 1] === 5) {
+                pen[at] = color(codes[i + 2]);
+                i += 2;
+              } else {
+                pen[at] = `rgb(${codes.slice(i + 2, i + 5)})`;
+                i += 4;
+              }
+            } else if (c === 39) delete pen.fg;
+            else if (c === 49) delete pen.bg;
+            else if (c >= 30 && c < 38) pen.fg = COLORS[c - 30];
+            else if (c >= 40 && c < 48) pen.bg = COLORS[c - 40];
+            else if (c >= 90 && c < 98) pen.fg = COLORS[c - 82];
+            else if (c >= 100 && c < 108) pen.bg = COLORS[c - 92];
+          }
+        }
+        add(line.slice(last));
+        if (!out.childNodes.length) out.append("\u00a0");
+        return out;
+      }
+
+if (view === 'w') {
+  document.title = arg + ' · Keel';
+  $('#title').textContent = arg;
+  const past = el('div'), live = el('div', {}, 'Waiting for its screen'), pre = el('pre', { tabindex: '0', 'aria-label': 'The screen of ' + arg }, past, live), msg = el('p', { id: 'msg', class: 'bad', role: 'alert' });
+  const type = async (body) => { msg.textContent = ''; try { await post('type', { worker: arg, ...body }); return true; } catch (e) { msg.textContent = 'Not sent. ' + e.message; return false; } };
+  const field = el('textarea', { placeholder: 'Prompt to ' + arg + ' · Enter sends, Shift Enter makes a new line', 'aria-label': 'Prompt to ' + arg, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } } });
+  const go = el('button', { class: 'accent' }, 'Send');
+  const form = el('form', { onsubmit: async (e) => { e.preventDefault(); const text = field.value.trim(); if (!text || go.disabled) return; go.disabled = true; if (await type({ text })) field.value = ''; go.disabled = false; field.focus(); } }, field, go);
+  const keys = el('div', { id: 'keys' });
+  document.body.append(pre, keys, form, msg);
+  let kind = '', wide = 80;
+  const fit = () => { if (kind === 'tmux') pre.style.fontSize = Math.min(14, Math.max(8, (pre.clientWidth - 30) / (wide * 0.603))) + 'px'; };
+  addEventListener('resize', fit);
+  screen = (lines) => {
+    const low = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40 || !live.childElementCount, pen = {};
+    live.replaceChildren(...lines.map((l) => ansi(l, pen)));
+    wide = Math.max(40, ...lines.map((l) => l.replace(/\x1b\[[\d;:]*m/g, '').trimEnd().length));
+    fit();
+    if (low) pre.scrollTop = pre.scrollHeight;
+  };
+  paint = () => {
+    const w = things.get('worker:' + arg);
+    $('header').className = (w?.role ?? '') + ' ' + cls(w);
+    $('#state').textContent = w ? word(w) + (w.act && word(w) === 'working' ? ' · ' + w.act.slice(0, 70) : '') : 'ended';
+    if (w && kind !== w.kind) {
+      kind = w.kind;
+      pre.className = kind;
+      keys.replaceChildren(el('button', { type: 'button', class: 'tiny', onclick: async () => { try { const { lines } = await post('earlier', { worker: arg }), pen = {}; past.replaceChildren(...lines.map((l) => ansi(l, pen))); if (kind === 'headless') live.replaceChildren(); pre.scrollTop = live.offsetTop - 260; } catch (e) { msg.textContent = e.message; } } }, 'Earlier'),
+        ...(kind === 'tmux' ? [['Esc', 'Escape'], ['↑', 'Up'], ['↓', 'Down'], ['Tab', 'Tab'], ['Enter', 'Enter'], ['1', '1'], ['2', '2'], ['3', '3']].map(([label, key]) => el('button', { type: 'button', class: 'tiny', 'aria-label': 'Key ' + key, onclick: () => type({ key }) }, label)) : []), el('span', { class: 'grow' }), el('small', {}, 'Closing this window does not stop the worker.'));
+    }
+  };
+  field.focus();
+} else if (view === 'log') {
+  const main = el('main');
+  document.body.append(main);
+  let shown = '', fresh = null;
+  paint = () => {
+    const own = things.get('signal:' + arg);
+    if (!own || shown === JSON.stringify(own.entries)) return;
+    shown = JSON.stringify(own.entries);
+    fresh = own.fresh;
+    document.title = own.label + ' · Keel';
+    $('#title').textContent = own.label;
+    $('#state').textContent = own.from;
+    const asking = arg === 'questions' ? of('worker:').filter((w) => word(w) === 'needs you') : [];
+    main.replaceChildren(...asking.map((w) => el('div', { class: 'row ' + w.role }, el('a', { href: '/w/' + encodeURIComponent(w.worker) }, w.worker), el('span', {}, 'has a question on its screen'))),
+      ...[...own.entries].reverse().map((e, i) => el('div', { class: 'entry' + (i < fresh ? ' new' : '') }, e.at ? el('small', {}, new Date(e.at).toLocaleString()) : null, e.text, e.more ? el('small', {}, e.more.trim()) : null)),
+      own.entries.length || asking.length ? '' : el('p', {}, own.from ? 'Nothing here yet.' : arg === 'drift' ? 'No drift log is set up for this build.' : 'Nothing is waiting.'),
+      own.n > own.entries.length ? el('p', {}, 'The newest ' + own.entries.length + ' of ' + own.n + ' are shown.') : '');
+    if (own.fresh) void post('seen', { signal: arg }).catch(() => {});
+  };
+} else if (view === 'pair') {
+  const main = el('main'), code = location.hash.slice(1);
+  history.replaceState(null, '', '/pair');
+  document.body.append(main);
+  $('#title').textContent = 'Connect this PC';
+  post('who', { code }).then(({ account }) => main.replaceChildren(el('h1', {}, 'Connect this PC to ' + account + '?'), el('p', {}, 'The page of Keel will then show which of your workers are at work, on which line, and how many tokens, log entries and verdicts there are. Screens, prompts and logs stay on this PC.'),
+    el('button', { class: 'accent', type: 'button', onclick: async () => { try { await post('pair', { code }); main.replaceChildren(el('h1', {}, 'Connected'), el('p', {}, 'You can close this window.')); } catch (e) { main.append(el('p', { class: 'bad' }, e.message)); } } }, 'Connect to ' + account)), (e) => main.replaceChildren(el('p', { class: 'bad' }, e.message)));
+} else {
+  const main = el('main');
+  document.body.append(main);
+  paint = () => {
+    const site = things.get('site'), by = Object.entries(things.get('tokens')?.by ?? {}).sort(([, a], [, b]) => b.fresh + b.out - a.fresh - a.out);
+    $('#state').textContent = site?.on ? 'connected to ' + site.account : 'not connected to the site';
+    main.replaceChildren(el('h1', {}, 'Workers'), ...of('worker:').map((w) => el('div', { class: 'row ' + w.role + ' ' + cls(w) }, el('span', { class: 'light' }), el('span', {}, el('a', { href: '/w/' + encodeURIComponent(w.worker) }, w.worker), ' ', word(w) === 'working' ? w.act : w.task ? 'last: ' + w.task : ''), el('small', {}, word(w)))),
+      el('h1', {}, 'Logs'), ...[...things].filter(([k]) => k.startsWith('signal:')).map(([k, s]) => el('div', { class: 'row' }, el('a', { href: '/log/' + k.slice(7) }, s.label), el('span', {}, String(s.n)), s.fresh ? el('small', { class: 'warn' }, s.fresh + ' new') : null)),
+      el('h1', {}, 'Tokens'), el('table', {}, el('tr', {}, ...['Worker', 'New in', 'Out', 'Total', 'Re-read'].map((t) => el('th', {}, t))), ...by.map(([n, t]) => el('tr', { class: t.role }, ...[n, num(t.fresh), num(t.out), num(t.fresh + t.out), num(t.reread)].map((c) => el('td', {}, c))))));
+  };
+}
+const stream = new EventSource('/api/stream' + (view === 'w' ? '?worker=' + encodeURIComponent(arg) : ''));
+stream.addEventListener('set', (e) => { for (const [k, v] of JSON.parse(e.data)) v === null ? things.delete(k) : things.set(k, v); paint(); });
+stream.addEventListener('screen', (e) => screen(JSON.parse(e.data)));
+stream.onerror = () => { $('#state').textContent = 'Direct Connection is off on this PC'; };
+</script></body></html>
