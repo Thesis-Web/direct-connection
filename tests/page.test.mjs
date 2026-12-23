@@ -190,3 +190,8 @@ test("the same handler at a new revision keeps its pane where it was: its scroll
   assert.match(draw, /pane\.body\.scrollTop = top/);
   assert.match(draw, /mark\(pane, was\)/);
 });
+
+test("the sign-in card fits a phone: the door is as wide as the screen, the card as wide as the door, up to 440 px", () => {
+  assert.match(page, /#door \{[^}]*width: 100%; max-width: 640px; box-sizing: border-box;/);
+  assert.match(page, /#login \{[^}]*width: 100%; max-width: 440px; box-sizing: border-box;/);
+});
