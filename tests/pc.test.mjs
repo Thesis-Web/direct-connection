@@ -1,6 +1,7 @@
 // The half on the PC (pc/direct-connection.mjs): it serves this machine only,
 // and sends the site the tick and nothing else.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { join } from "node:path";
@@ -16,7 +17,7 @@ const asHost = (port, host, path) =>
   });
 
 // A site that takes what a PC sends, and a PC with one log of two entries.
-async function pc(t) {
+async function pc(t, more = {}) {
   const sitePort = await freePort();
   const got = [];
   const site = createServer(async (req, res) => {
@@ -32,7 +33,7 @@ async function pc(t) {
   writeFileSync(join(home, "friction.md"), "### first SECRET-TEXT-OF-A-LOG\nbody\n### second\nbody\n");
   writeFileSync(
     join(home, "config.json"),
-    JSON.stringify({ site: `http://127.0.0.1:${sitePort}`, port, build: "Try", type: true, logs: { friction: { label: "Friction", path: join(home, "friction.md"), entry: "^### (.*)" } } }),
+    JSON.stringify({ site: `http://127.0.0.1:${sitePort}`, port, build: "Try", type: true, logs: { friction: { label: "Friction", path: join(home, "friction.md"), entry: "^### (.*)" } }, ...more }),
   );
   const env = { DIRECT_HOME: home, HOME: home, XDG_RUNTIME_DIR: home };
   await run(t, "pc/direct-connection.mjs", [], env, port);
@@ -99,6 +100,30 @@ test("the tick holds lights and counts, and no text of a log, a screen or a prom
   assert.ok(!JSON.stringify(first.body).includes("SECRET-TEXT"));
   for (const worker of first.body.workers) {
     assert.deepEqual(Object.keys(worker).sort(), ["id", "kind", "role", "state", "step", "window", "worker"]);
+  }
+});
+
+// Owner, 12-23: "on the keel site with pc connected the git tab doesn't work". His build's origin is an ssh host
+// alias (git@github.com-<alias>:Owner/Repo.git); the tick carried no GitHub address for it, so the tab said none.
+test("the Git tab gets the GitHub address from an ssh host alias, an ssh, an https address; none for another host", async (t) => {
+  const forms = [
+    ["git@github.com-thesisweb:Acme/Build.git", "https://github.com/Acme/Build"],
+    ["git@github.com:Acme/Build.git", "https://github.com/Acme/Build"],
+    ["ssh://git@github.com/Acme/Build.git", "https://github.com/Acme/Build"],
+    ["https://github.com/Acme/Build", "https://github.com/Acme/Build"],
+    ["git@gitlab.com:Acme/Build.git", ""],
+  ];
+  for (const [remote, web] of forms) {
+    const repo = folder();
+    const g = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { stdio: "ignore" });
+    g("init", "-q", "-b", "main");
+    g("commit", "-q", "--allow-empty", "-m", "first");
+    g("remote", "add", "origin", remote);
+    const { at, own, ticks } = await pc(t, { repo });
+    await call(`${at}/api/pair`, { method: "POST", body: { code: "c1" }, headers: own });
+    const [first] = await ticks();
+    assert.equal(first.body.git?.web, web, remote);
+    assert.equal(first.body.git?.branch, "main", remote);
   }
 });
 

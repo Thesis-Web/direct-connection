@@ -77,13 +77,22 @@ test("the window on the PC talks to the PC only", () => {
   assert.doesNotMatch(local, /https?:\/\/|\/direct\//);
 });
 
-test("the ways out: ExNulla to the landing page, Arch at /arch/ with its stack, a tab and the Menu to the ExNulla site", () => {
+test("the ways out: ExNulla to the landing page, Arch at /arch/ with its stack, the Menu to the ExNulla site", () => {
   assert.match(page, /<a id="home" href="\/">ExNulla<\/a>/);
   assert.match(script, /const openArch = \(\) => \{ location\.href = '\/arch\/' \+ \(archStack \? '#stack='/);
-  assert.match(page, /<a class="gtab" id="siteTab" href="\/about\/"[^>]*><span>Site<\/span><kbd>Alt<br>⇧S<\/kbd><\/a>/);
   assert.match(script, /el\('a', \{ class: 'btn', href: '\/' \}, 'ExNulla'\)/);
   assert.match(script, /el\('a', \{ class: 'btn', href: '\/about\/' \}, 'ExNulla site'\)/);
   assert.match(script, /KeyE: \(\) => \(location\.href = '\/'\)/);
   assert.match(script, /KeyS: \(\) => \(location\.href = '\/about\/'\)/);
   for (const key of ["'Alt ⇧E', 'ExNulla'", "'Alt ⇧S', 'The ExNulla site'"]) assert.ok(script.includes(`[${key}]`), key);
+});
+
+// Owner, 12-23: "the site tab change the name to lab and point there".
+test("the left tab under Arch is Lab, to the ExNulla Lab at /lab/ (Alt Shift L), and the Menu has it too", () => {
+  assert.match(page, /<a class="gtab" id="labTab" href="\/lab\/" title="The ExNulla Lab · Alt Shift L" aria-label="The ExNulla Lab"><span>Lab<\/span><kbd>Alt<br>⇧L<\/kbd><\/a>/);
+  assert.doesNotMatch(page, /id="siteTab"|<span>Site<\/span>/);
+  assert.match(script, /KeyL: \(\) => \(location\.href = '\/lab\/'\)/);
+  assert.match(script, /el\('a', \{ class: 'btn', href: '\/lab\/' \}, 'Lab'\)/);
+  assert.ok(script.includes("['Alt ⇧L', 'The ExNulla Lab']"));
+  assert.match(page, /#labTab \{ top: calc\(50% \+ 112px\);/);
 });
