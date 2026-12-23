@@ -123,3 +123,24 @@ test("on a phone the line of the update is short, so the header keeps its button
   assert.match(phone, /#news::before \{ content: 'Site updated ↻';[^}]*\}/);
   assert.match(phone, /header:has\(#news:not\(\[hidden\]\)\) #project \{ display: none; \}/, "the name of the stack gives way while the line shows");
 });
+
+// Owner, 12-23 12:11: "clicking that tab should open Keel but retain the project that was open in arch... likewise in
+// Keel (the web app product) if I select a different project from the dropdown top left the project should switch to
+// that project... right now ... onclick the page blinks and sends you back to arch".
+test("the project is the one in the address (#stack=), as Arch keeps it, else the one the PC runs", () => {
+  assert.match(script, /let want = new URLSearchParams\(location\.hash\.slice\(1\)\)\.get\('stack'\)/);
+  assert.match(script, /stacks\.find\(\(s\) => s\.id === want\) \?\? stacks\.find\(\(s\) => s\.title === \(tick\?\.build \?\? 'Keel'\)\)/);
+});
+
+test("the dropdown top left switches the project in place, and does not go to Arch", () => {
+  assert.match(page, /<button id="project" type="button" title="Projects" aria-haspopup="dialog"><\/button>/);
+  assert.match(script, /\$\('#project'\)\.onclick = projectBox;/);
+  assert.doesNotMatch(script, /\$\('#project'\)\.onclick = [^;]*openArch/);
+  assert.match(script, /function pickProject\(id\) \{[\s\S]{0,200}history\.replaceState\(null, '', '#stack=' \+ encodeURIComponent\(id\)\)/);
+  assert.match(script, /\$\('#archTab'\)\.onclick = openArch;/);
+});
+
+test("the numbers of the PC show only on the project the PC runs", () => {
+  assert.match(script, /const ours = \(\) => !tick \|\| !archStack \|\| tick\.build === archStack\.title;/);
+  assert.ok(script.includes("'Your PC runs '"));
+});
