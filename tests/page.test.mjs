@@ -76,3 +76,14 @@ test("the window of a worker clears it and hands it a handler, by a button and i
 test("the window on the PC talks to the PC only", () => {
   assert.doesNotMatch(local, /https?:\/\/|\/direct\//);
 });
+
+test("the ways out: ExNulla to the landing page, Arch at /arch/ with its stack, a tab and the Menu to the ExNulla site", () => {
+  assert.match(page, /<a id="home" href="\/">ExNulla<\/a>/);
+  assert.match(script, /const openArch = \(\) => \{ location\.href = '\/arch\/' \+ \(archStack \? '#stack='/);
+  assert.match(page, /<a class="gtab" id="siteTab" href="\/about\/"[^>]*><span>Site<\/span><kbd>Alt<br>⇧S<\/kbd><\/a>/);
+  assert.match(script, /el\('a', \{ class: 'btn', href: '\/' \}, 'ExNulla'\)/);
+  assert.match(script, /el\('a', \{ class: 'btn', href: '\/about\/' \}, 'ExNulla site'\)/);
+  assert.match(script, /KeyE: \(\) => \(location\.href = '\/'\)/);
+  assert.match(script, /KeyS: \(\) => \(location\.href = '\/about\/'\)/);
+  for (const key of ["'Alt ⇧E', 'ExNulla'", "'Alt ⇧S', 'The ExNulla site'"]) assert.ok(script.includes(`[${key}]`), key);
+});
