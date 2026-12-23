@@ -1,0 +1,206 @@
+// Direct Connection, the half on the site: a small server that takes the tick
+// of a user's machine and hands it to that user's open pages. It holds the last
+// tick of each account in memory, and on disk nothing but the hash of the key
+// of each connected PC. No screen, prompt, log or verdict comes here, and
+// nothing here can reach a PC.
+import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+
+const env = process.env;
+const port = Number(env.DIRECT_PORT || 8798);
+const keel = env.DIRECT_KEEL || "http://127.0.0.1:8795";
+const data = env.DIRECT_DATA || "/home/deploy/direct/data";
+mkdirSync(data, { recursive: true, mode: 0o700 });
+const load = (name) => readFileSync(join(import.meta.dirname, name));
+const files = {
+  "/direct/keel": [load("web/keel.html"), "text/html; charset=utf-8"],
+  "/direct/nebula.jpg": [load("web/nebula.jpg"), "image/jpeg"],
+  "/direct/direct-connection.tgz": [load("direct-connection.tgz"), "application/gzip"],
+};
+const hash = (text) => createHash("sha256").update(text).digest("hex");
+const secret = () => randomBytes(32).toString("base64url");
+const keysFile = join(data, "keys.json");
+let keys = {};
+try {
+  keys = JSON.parse(readFileSync(keysFile, "utf8"));
+} catch (error) {
+  if (error.code !== "ENOENT") throw error;
+}
+function keepKeys() {
+  writeFileSync(`${keysFile}.next`, JSON.stringify(keys, null, 1), { mode: 0o600 });
+  renameSync(`${keysFile}.next`, keysFile);
+}
+
+class Refused extends Error {
+  constructor(status, text) {
+    super(text);
+    this.status = status;
+  }
+}
+const sessions = new Map(); // the cookie of a browser -> { token, account }
+const codes = new Map(); // a one-time code to connect a PC -> { account, until }
+const lines = new Map(); // an account -> { v, tick, on, off, waits }
+function lineOf(account) {
+  if (!lines.has(account)) lines.set(account, { v: 1, tick: null, on: false, off: null, waits: new Set() });
+  return lines.get(account);
+}
+function moved(line) {
+  line.v += 1;
+  for (const wait of [...line.waits]) wait();
+}
+
+// Whether Keel knows a token as the owner's of an account, asked of Keel.
+async function accountOf(token) {
+  if (typeof token !== "string" || !/^[\w-]{20,100}$/.test(token)) throw new Refused(401, "Sign in.");
+  const answer = await fetch(`${keel}/keel/api/settings`, { headers: { authorization: `Bearer ${token}` } }).catch(() => {
+    throw new Refused(502, "Keel does not answer.");
+  });
+  if (answer.status === 403) throw new Refused(403, "This page is for the owner of the account.");
+  if (answer.status !== 200) throw new Refused(401, "Sign in.");
+  const account = (await answer.json()).signIns[0]?.account;
+  if (!account) throw new Refused(401, "Sign in.");
+  return account;
+}
+const cookieOf = (req) => /(?:^|;\s*)direct=([\w-]+)/.exec(req.headers.cookie ?? "")?.[1] ?? "";
+function sessionOf(req) {
+  const session = sessions.get(cookieOf(req));
+  if (!session) throw new Refused(401, "Sign in.");
+  return session;
+}
+function setCookie(req, res, value) {
+  const here = /^(localhost|127\.0\.0\.1)(:|$)/.test(req.headers.host ?? "");
+  res.setHeader("set-cookie", `direct=${value}; Path=/direct/; HttpOnly; SameSite=Strict${here ? "" : "; Secure"}${value ? "" : "; Max-Age=0"}`);
+}
+function codeOf(code) {
+  const own = codes.get(String(code));
+  if (!own || own.until < Date.now()) throw new Refused(410, "That code is used or too old. Press Connect this PC again.");
+  return own;
+}
+
+const routes = {
+  "POST /direct/in": async ({ req, res, body }) => {
+    const account = await accountOf(body.token);
+    const id = secret();
+    sessions.set(id, { token: body.token, account });
+    setCookie(req, res, id);
+    return { account };
+  },
+  "POST /direct/resume": async ({ req }) => {
+    const id = cookieOf(req);
+    const own = sessions.get(id);
+    if (!own) return {};
+    try {
+      await accountOf(own.token);
+    } catch (error) {
+      if (error.status !== 502) sessions.delete(id);
+      return {};
+    }
+    return own;
+  },
+  "POST /direct/out": ({ req, res }) => {
+    sessions.delete(cookieOf(req));
+    setCookie(req, res, "");
+    return {};
+  },
+  // The page: the tick, as soon as it differs from the one the page has.
+  "GET /direct/ticks": ({ req, res, url }) => {
+    const { account } = sessionOf(req);
+    const line = lineOf(account);
+    const paired = Object.values(keys).some((one) => one.account === account);
+    const now = () => ({ v: line.v, on: line.on, tick: line.tick, paired });
+    if (Number(url.searchParams.get("after")) !== line.v) return now();
+    return new Promise((done) => {
+      const end = () => {
+        line.waits.delete(end);
+        clearTimeout(clock);
+        done(now());
+      };
+      const clock = setTimeout(end, 50_000);
+      line.waits.add(end);
+      res.on("close", end);
+    });
+  },
+  "POST /direct/code": ({ req }) => {
+    const { account } = sessionOf(req);
+    for (const [code, own] of codes) if (own.until < Date.now()) codes.delete(code);
+    const code = secret();
+    codes.set(code, { account, until: Date.now() + 10 * 60_000 });
+    return { code };
+  },
+  "POST /direct/who": ({ body }) => ({ account: codeOf(body.code).account }),
+  "POST /direct/pair": ({ body }) => {
+    const { account } = codeOf(body.code);
+    codes.delete(body.code);
+    const key = secret();
+    keys[hash(key)] = { account, pc: String(body.pc ?? "").slice(0, 80), at: new Date().toISOString() };
+    keepKeys();
+    moved(lineOf(account));
+    return { key, account };
+  },
+  // Every PC of the account is forgotten, and each must be connected again.
+  "POST /direct/forget": ({ req }) => {
+    const { account } = sessionOf(req);
+    for (const [id, own] of Object.entries(keys)) if (own.account === account) delete keys[id];
+    keepKeys();
+    const line = lineOf(account);
+    clearTimeout(line.off);
+    Object.assign(line, { on: false, tick: null });
+    moved(line);
+    return {};
+  },
+  // The PC: its tick.
+  "POST /direct/ping": ({ req, body }) => {
+    const own = keys[hash((req.headers.authorization ?? "").slice(7))];
+    if (!own) throw new Refused(401, "This PC is not connected.");
+    const line = lineOf(own.account);
+    clearTimeout(line.off);
+    line.off = setTimeout(() => {
+      line.on = false;
+      moved(line);
+    }, 60_000);
+    if (!line.on || JSON.stringify(line.tick) !== JSON.stringify(body)) {
+      line.on = true;
+      line.tick = body;
+      moved(line);
+    }
+    return {};
+  },
+};
+
+async function bodyOf(req) {
+  let text = "";
+  for await (const chunk of req) {
+    text += chunk;
+    if (text.length > 64_000) throw new Refused(413, "Too long.");
+  }
+  try {
+    const body = JSON.parse(text || "{}");
+    return body && typeof body === "object" ? body : {};
+  } catch {
+    throw new Refused(400, "Send JSON.");
+  }
+}
+createServer(async (req, res) => {
+  const url = new URL(req.url, "http://direct");
+  const answer = (status, body) => {
+    if (res.destroyed) return;
+    res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+    res.end(JSON.stringify(body));
+  };
+  const file = req.method === "GET" || req.method === "HEAD" ? files[url.pathname] : undefined;
+  if (file) {
+    res.writeHead(200, { "content-type": file[1], "cache-control": "no-cache", "x-frame-options": "DENY", "x-content-type-options": "nosniff" });
+    return res.end(req.method === "HEAD" ? undefined : file[0]);
+  }
+  const name = `${req.method} ${url.pathname}`;
+  if (!Object.hasOwn(routes, name)) return answer(404, { error: "Not found." });
+  try {
+    const body = req.method === "POST" ? await bodyOf(req) : {};
+    answer(200, await routes[name]({ req, res, url, body }));
+  } catch (error) {
+    if (!(error instanceof Refused)) console.error(name, error.message);
+    answer(error.status ?? 500, { error: error.status ? error.message : "Something went wrong here." });
+  }
+}).listen(port, "127.0.0.1", () => console.log(`Direct Connection listens on 127.0.0.1 port ${port}`));
