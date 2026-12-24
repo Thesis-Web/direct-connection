@@ -40,6 +40,13 @@ its spec lines: a click on either shows it in every log, kept in the address
 (`/docs#run=T12`, `/docs#line=E5.8`). `"docs"` in the config moves those three
 places of the repo (`turns`, `contra`, `ci`). Nothing of it goes to the site.
 
+On a run, Audit pack (P) makes one sealed file of it, saved by the browser on
+the PC: the spec revision the run ended on, its verdicts and the provenance
+chain of its lines, the diffs of the commits in its time, the access log (when
+Arch keeps one) and its cost. Each part carries its SHA-256 and the list of
+them is signed Ed25519 with a seal key the PC makes once (`<home>/seal-key.json`);
+the public key is in the file, with how to check it. No transcript is in it.
+
 Screens, prompts and log texts never reach the site. The site tells a PC one
 thing, in the answer to its tick: the version to renew to. Verdicts and
 handlers are read by the page from Arch; they are not held here.

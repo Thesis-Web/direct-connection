@@ -45,6 +45,7 @@ td button.on { background: var(--a); color: #0f2420; }
   <span class="brand"><b>D</b> Docs</span><small id="build"></small><span class="grow"></span>
   <label class="key">Run <select id="run" aria-label="Run" data-key="R"><option value="">All runs</option></select></label>
   <label class="key">Line <input id="line" placeholder="E5.8" aria-label="Spec line" data-key="/" autocomplete="off" spellcheck="false"></label>
+  <button id="pack" type="button" data-key="P" disabled title="Choose a run first: its Audit pack, sealed on this PC">Audit pack</button>
   <button id="all" type="button" data-key="Esc">All</button>
   <button id="again" type="button" data-key="U">Read again</button>
   <a id="arch" class="btn" target="_blank" rel="noopener" hidden>Arch</a>
@@ -84,6 +85,7 @@ function paint() {
   if (!docs) return;
   const { run, line } = want();
   $('run').value = docs.runs.some((r) => r.id === run) ? run : '';
+  $('pack').disabled = !$('run').value || packing;
   if (document.activeElement !== $('line')) $('line').value = line;
   const r = docs.runs.find((x) => x.id === run);
   $('filter').replaceChildren(...(run || line
@@ -108,6 +110,25 @@ function paint() {
         : el('p', { class: 'empty' }, log.rows.length ? 'None for this ' + (run && line ? 'run and line' : run ? 'run' : 'line') + '.' : log.none));
   }));
 }
+// The Audit pack of the run shown (OWNER WORDS 12-23 20:18: "One button on any run exports the spec revision, verdicts,
+// provenance chain, diffs, access log, and cost as a single sealed file"): made and sealed by this PC, saved here.
+let packing = false;
+async function pack() {
+  const run = $('run').value;
+  if (!run || packing) return;
+  packing = true; $('pack').disabled = true; $('pack').textContent = 'Sealing…';
+  try {
+    const sealed = await post('pack', { run });
+    const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(sealed, null, 1)], { type: 'application/json' })) });
+    a.download = 'audit-pack-' + run + '-' + sealed.made.slice(0, 10) + '.json';
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    $('filter').append(el('small', {}, ' · Audit pack of ' + run + ' saved, sealed by key ' + sealed.seal.key));
+  } catch (e) {
+    $('filter').append(el('small', { class: 'bad' }, ' · Audit pack not made. ' + e.message));
+  } finally {
+    packing = false; $('pack').textContent = 'Audit pack'; $('pack').disabled = !$('run').value;
+  }
+}
 async function read() {
   $('again').disabled = true;
   try {
@@ -127,6 +148,7 @@ $('run').addEventListener('change', () => go($('run').value, want().line));
 $('line').addEventListener('change', () => go(want().run, $('line').value.trim()));
 $('line').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(want().run, $('line').value.trim()); $('line').blur(); } });
 $('all').addEventListener('click', () => go('', ''));
+$('pack').addEventListener('click', pack);
 $('again').addEventListener('click', read);
 addEventListener('hashchange', paint);
 addEventListener('keydown', (e) => {
@@ -137,6 +159,7 @@ addEventListener('keydown', (e) => {
   if (e.key === '/') { e.preventDefault(); $('line').focus(); $('line').select(); }
   else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); $('run').focus(); try { $('run').showPicker?.(); } catch {} }
   else if (e.key === 'u' || e.key === 'U') { e.preventDefault(); read(); }
+  else if (e.key === 'p' || e.key === 'P') { e.preventDefault(); pack(); }
 });
 read();
 </script></body></html>

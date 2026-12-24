@@ -28,6 +28,7 @@ import { askLimits, createWatch, readProcs } from "./watch.mjs";
 import { keepLedger, ledgerRows } from "./ledger.mjs";
 import { readLedger } from "./ledger.mjs";
 import { logsOf, readRepo } from "./docs.mjs";
+import { packOf, readDiffs, seal, sealKey } from "./pack.mjs";
 
 // --unit prints a systemd user unit that starts this with the PC (see the
 // README), with the paths of this node and this file, and the PATH of the shell
@@ -932,7 +933,7 @@ async function archDocs() {
         if (archIn === null) return null;
         const state = await archPost("state", { stack: archIn.id });
         const revs = await archPost("history", { stack: archIn.id }).catch(() => null);
-        return { stack: config.arch.stack, link: `${String(config.arch.url).replace(/\/+$/, "")}/arch/#stack=${encodeURIComponent(archIn.id)}`, rows: state.rows ?? [], revs: Array.isArray(revs) ? revs : null };
+        return { stack: config.arch.stack, rev: Number(state.rev) || null, link: `${String(config.arch.url).replace(/\/+$/, "")}/arch/#stack=${encodeURIComponent(archIn.id)}`, rows: state.rows ?? [], revs: Array.isArray(revs) ? revs : null };
     }
     catch {
         return null;
@@ -1198,6 +1199,14 @@ const posts = {
     const back = new Date(now - 31 * 86_400_000).toISOString();
     const ledger = readLedger(home, first && first < back ? first : back, "9999-12-31T00:00:00Z");
     return logsOf({ ...repo, ledger, arch: await archDocs(), said: null }, now.toISOString());
+  },
+  // The Audit pack of a run (e3): made and sealed here with this PC's seal key, saved by the docs window on this PC.
+  pack: async ({ run }) => {
+    const docs = await posts.docs();
+    const r = docs.runs.find((x) => x.id === String(run));
+    if (!r) throw new Error(`No run ${run} in the docs of this PC.`);
+    const commits = config.repo ? readRepo(config.repo, config.docs).commits : [];
+    return seal(packOf(docs, r.id, config.repo ? readDiffs(config.repo, commits, r) : [], new Date().toISOString()), sealKey(home));
   },
   who: ({ code }) => ask("who", { code }),
   pair: async ({ code }) => {

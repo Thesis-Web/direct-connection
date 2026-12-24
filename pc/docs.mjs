@@ -184,5 +184,5 @@ export function logsOf({ sheets = [], ledger = [], arch = null, commits = [], co
     log("revisions", "Spec revisions", `Arch${arch ? ` · ${arch.stack}` : ""}: every version of the stack and what it changed`, (arch?.revs ?? []).map((v) => ({ lines: linesIn(v.action), at: iso(v.stamp), who: v.author, what: `r${v.rev} · ${v.action ?? ""}` })), arch ? "This login cannot read Arch's history." : noArch),
     log("commits", "Commits", "the repo's git", commits.map((c) => ({ lines: linesIn(c.subject), at: c.at, who: c.who, what: `${c.commit.slice(0, 7)} · ${c.subject}` })), "No commit in the repo, or no repo in the config of this PC."),
   ];
-  return { now, runs, logs, link: arch?.link ?? "" };
+  return { now, runs, logs, link: arch?.link ?? "", stack: arch ? { name: arch.stack, rev: arch.rev ?? null, link: arch.link ?? "" } : null };
 }
