@@ -31,8 +31,9 @@ on, its calls, re-read, newly cached, fresh, out, its state and why), in
 The docs window (`http://localhost:8797/docs`, `pc/docs.mjs` and `pc/docs.html`)
 shows every log the companies ask for, built on the PC: the run ledger (the
 turn check lists Keel commits to the repo, `log/turns`), the token ledger,
-the verdicts, provenance, rulings, friction and versions of the stack (read
-from Arch with the PC's reader login), the contra log (`log/gap-and-contra-diff.md`),
+the verdicts, provenance, rulings, friction, versions and access log of the
+stack (read from Arch with the PC's reader login; the versions and the access
+log when that login may read the history, Arch build 57 or later), the contra log (`log/gap-and-contra-diff.md`),
 the questions, errors and stalls of the workers, the rework, the CI's result on
 each commit (git notes under `refs/notes/ci`), the commits, and the cost per
 passed line in tokens. Every row is keyed on its run (Keel's turn, `T12`) and
@@ -42,8 +43,8 @@ places of the repo (`turns`, `contra`, `ci`). Nothing of it goes to the site.
 
 On a run, Audit pack (P) makes one sealed file of it, saved by the browser on
 the PC: the spec revision the run ended on, its verdicts and the provenance
-chain of its lines, the diffs of the commits in its time, the access log (when
-Arch keeps one) and its cost. Each part carries its SHA-256 and the list of
+chain of its lines, the diffs of the commits in its time, the access log and
+its cost. Each part carries its SHA-256 and the list of
 them is signed Ed25519 with a seal key the PC makes once (`<home>/seal-key.json`);
 the public key is in the file, with how to check it. No transcript is in it.
 

@@ -924,8 +924,8 @@ async function readArch() {
         // Arch did not answer: the last that was read stays, with its time.
     }
 }
-// The stack as the docs read it: its lines with their verdicts, provenance, rulings and friction, and its versions when
-// this login may read the history (else null: the standing verdicts are the log).
+// The stack as the docs read it: its lines with their verdicts, provenance, rulings and friction, and its versions and
+// access log when this login may read the history (else null: the standing verdicts are the log; access says why).
 async function archDocs() {
     if (!config.arch) return null;
     try {
@@ -933,7 +933,8 @@ async function archDocs() {
         if (archIn === null) return null;
         const state = await archPost("state", { stack: archIn.id });
         const revs = await archPost("history", { stack: archIn.id }).catch(() => null);
-        return { stack: config.arch.stack, rev: Number(state.rev) || null, link: `${String(config.arch.url).replace(/\/+$/, "")}/arch/#stack=${encodeURIComponent(archIn.id)}`, rows: state.rows ?? [], revs: Array.isArray(revs) ? revs : null };
+        const access = await archPost("access", { stack: archIn.id }).catch(() => null); // Arch build 57; refused to a level without the history
+        return { stack: config.arch.stack, rev: Number(state.rev) || null, link: `${String(config.arch.url).replace(/\/+$/, "")}/arch/#stack=${encodeURIComponent(archIn.id)}`, rows: state.rows ?? [], revs: Array.isArray(revs) ? revs : null, access: Array.isArray(access?.rows) ? access.rows : null };
     }
     catch {
         return null;
