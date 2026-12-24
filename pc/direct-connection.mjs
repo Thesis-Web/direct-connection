@@ -13,7 +13,7 @@
 // It dials out and opens no port but one on localhost. Two things are looked
 // at on a clock, since nothing trips for them: the revision of the stack in
 // Arch, and a log on a Windows drive seen from WSL.
-import { closeSync, createReadStream, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, watch, watchFile, writeFileSync } from "node:fs";
+import { closeSync, createReadStream, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, watch, watchFile, writeFileSync } from "node:fs";
 import { homedir, hostname, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { execFile, execFileSync, spawn } from "node:child_process";
@@ -22,6 +22,8 @@ import { connect as dial } from "node:net";
 import { createServer } from "node:http";
 import { clear, start } from "./seat.mjs";
 import { codeOf, unpack, versionOf } from "./version.mjs";
+import { createHash } from "node:crypto";
+import { cliOfProcess, clisOf, readLine, readWhole, sumOf } from "./clis.mjs";
 
 // --unit prints a systemd user unit that starts this with the PC (see the
 // README), with the paths of this node and this file, and the PATH of the shell
@@ -280,6 +282,17 @@ function putTokens() {
         own.out += sum.out;
         own.today += log.days.get(dayOf(Date.now())) ?? 0;
     }
+    const midnight = new Date().setHours(0, 0, 0, 0);
+    for (const { seat, role, cli } of otherSeats) {
+        if (!clis[cli]?.read) {
+            if (others.has(seat)) by[seat] = { role, cli, fresh: null, reread: null, out: null, today: null };
+            continue;
+        }
+        const events = (owned[seat] ?? []).flatMap((path) => [...(otherLogs.get(path)?.events.values() ?? [])]);
+        if (events.length === 0 && !others.has(seat)) continue;
+        const sum = (key) => events.reduce((n, one) => n + one[key], 0);
+        by[seat] = { role, cli, fresh: sum("fresh"), reread: sum("reread"), out: sum("out"), today: sumOf(events, midnight).today };
+    }
     for (const [name, { state }] of headless) {
         by[name] = {
             role: String(state.role),
@@ -417,6 +430,158 @@ function readSockets() {
             headless.delete(worker);
             set(`worker:${worker}`, null);
         });
+    }
+}
+// ---- the workers of other CLIs than Claude Code (owner 12-23: "for any users llm"). A seat of the config names its
+// CLI; its worker is the process of that CLI in the seat's tmux window, looked for on a clock. Its light comes from its
+// own log when the CLI writes one that says so (Codex: a turn begun, a turn done), else from its screen: it moved in the
+// last few seconds, working. Its tokens come from its own log: the newest log of that CLI begun in the folder the
+// process runs in. A log read while the seat runs is the seat's for good (kept in others.json, for "in all").
+const clis = clisOf(config);
+const otherSeats = config.seats.filter(({ cli }) => cli && cli !== "claude");
+const others = new Map(); // a seat -> { pid, cwd, log, busy, model, last }
+const otherLogs = new Map(); // a path -> { at, rest, mtime, events: key -> { at, fresh, reread, out } }
+const owned = kept("others.json", {});
+const SCREEN_MOVES = 3000;
+function processes() {
+    const table = new Map();
+    for (const name of readdirSync("/proc")) {
+        if (!/^\d+$/.test(name)) continue;
+        try {
+            const stat = readFileSync(`/proc/${name}/stat`, "utf8");
+            const comm = stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")"));
+            const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+            const argv = readFileSync(`/proc/${name}/cmdline`, "utf8").split("\0").filter(Boolean);
+            table.set(Number(name), { comm, ppid, argv });
+        } catch {
+            // a process that ended meanwhile
+        }
+    }
+    return table;
+}
+// The process of a CLI in a window: the window's own process, or one under it.
+function cliIn(top, cli, table) {
+    const under = new Map();
+    for (const [pid, { ppid }] of table) under.set(ppid, [...(under.get(ppid) ?? []), pid]);
+    const queue = [top];
+    for (let i = 0; i < queue.length && i < 200; i += 1) {
+        const own = table.get(queue[i]);
+        if (own && cliOfProcess(own.comm, own.argv, clis) === cli) return queue[i];
+        queue.push(...(under.get(queue[i]) ?? []));
+    }
+    return 0;
+}
+const filesUnder = (folder, end, depth = 5) => {
+    const found = [];
+    try {
+        for (const one of readdirSync(folder, { withFileTypes: true })) {
+            const path = join(folder, one.name);
+            if (one.isDirectory() && depth > 0) found.push(...filesUnder(path, end, depth - 1));
+            else if (one.isFile() && path.endsWith(end)) found.push(path);
+        }
+    } catch {
+        // no such folder yet
+    }
+    return found;
+};
+const newest = (paths) => paths.map((path) => [path, statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0]).sort((a, b) => b[1] - a[1]).map(([path]) => path);
+// The log of a CLI begun in a folder: Codex names the folder in its first line; Gemini CLI and Qwen Code keep a folder of
+// chats for each project folder, by its hash; opencode names it in each message, one folder a session.
+function logOf(cli, cwd) {
+    const kind = clis[cli], root = join(homedir(), kind.logs ?? "");
+    if (kind.read === "codex") {
+        return newest(filesUnder(root, ".jsonl")).slice(0, 30).find((path) => {
+            const first = readFileSync(path, "utf8").split("\n", 1)[0];
+            return readLine(cli, first).some((fact) => fact.cwd === cwd);
+        }) ?? null;
+    }
+    if (kind.read === "gemini") return newest(filesUnder(join(root, createHash("sha256").update(cwd).digest("hex"), "chats"), ".json", 0))[0] ?? null;
+    if (kind.read === "opencode") {
+        return newest(filesUnder(root, ".json", 1)).slice(0, 60).map(dirname).find((dir) => {
+            return filesUnder(dir, ".json", 0).some((path) => readWhole(cli, readFileSync(path, "utf8")).some((fact) => fact.cwd === cwd));
+        }) ?? null;
+    }
+    return null;
+}
+// What was added to a log since it was last read: its turns, each once; and, for the log the worker writes now, whether
+// it is in a turn and its model.
+function feedLog(cli, path, live) {
+    const log = otherLogs.get(path) ?? { at: 0, rest: "", mtime: new Map(), events: new Map() };
+    otherLogs.set(path, log);
+    const take = (facts) => {
+        for (const fact of facts) {
+            if (fact.key !== undefined) log.events.set(fact.key, fact);
+            if (!live) continue;
+            if (fact.busy !== undefined) live.busy = fact.busy;
+            if (fact.model) live.model = fact.model;
+            if (Number.isFinite(fact.at) && fact.at > (live.last ?? 0)) live.last = fact.at;
+        }
+    };
+    try {
+        if (!clis[cli].whole) {
+            const text = readFileSync(path).subarray(log.at).toString("utf8");
+            const end = text.lastIndexOf("\n") + 1;
+            log.at += Buffer.byteLength(text.slice(0, end));
+            for (const line of text.slice(0, end).split("\n")) if (line) take(readLine(cli, line));
+            return;
+        }
+        // A file read whole when it changed; for opencode a session folder, a file a message.
+        for (const file of statSync(path).isDirectory() ? filesUnder(path, ".json", 0) : [path]) {
+            const at = statSync(file).mtimeMs;
+            if (log.mtime.get(file) === at) continue;
+            log.mtime.set(file, at);
+            take(readWhole(cli, readFileSync(file, "utf8")));
+        }
+    } catch {
+        // a log moved or half written: read again on the next round
+    }
+}
+let readingOthers = false;
+async function readOthers() {
+    if (readingOthers || otherSeats.length === 0) return;
+    readingOthers = true;
+    try {
+        const panes = new Map();
+        try {
+            for (const line of (await tmux("list-panes", "-a", "-F", "#{pane_pid} #{window_activity} #S")).trim().split("\n")) {
+                const [pid, moved, ...name] = line.split(" ");
+                if (!panes.has(name.join(" "))) panes.set(name.join(" "), { pid: Number(pid), moved: Number(moved) * 1000 });
+            }
+        } catch {
+            // no tmux runs: no seat lives
+        }
+        const table = processes();
+        for (const { seat, role, cli } of otherSeats) {
+            const pane = panes.get(seat);
+            const pid = pane ? cliIn(pane.pid, cli, table) : 0;
+            if (!pid) {
+                if (others.delete(seat)) set(`worker:${seat}`, null);
+                continue;
+            }
+            let live = others.get(seat);
+            if (!live || live.pid !== pid) {
+                let cwd = "";
+                try {
+                    cwd = readlinkSync(`/proc/${pid}/cwd`);
+                } catch {}
+                live = { pid, cwd, log: null, busy: null, model: "", last: 0 };
+                others.set(seat, live);
+            }
+            if (clis[cli]?.read) {
+                live.log ??= logOf(cli, live.cwd);
+                if (live.log && !(owned[seat] ??= []).includes(live.log)) {
+                    owned[seat].push(live.log);
+                    keep("others.json", owned);
+                }
+                for (const path of owned[seat] ?? []) feedLog(cli, path, path === live.log ? live : null);
+            }
+            const moving = Date.now() - pane.moved < SCREEN_MOVES;
+            const busy = live.busy ?? moving;
+            set(`worker:${seat}`, { worker: seat, role, kind: "tmux", status: busy ? "busy" : "idle", model: live.model, act: "", task: "", id: "", steps: 0, window: 0, since: "", cli, last: Math.max(live.last ?? 0, pane.moved) });
+        }
+        putTokens();
+    } finally {
+        readingOthers = false;
     }
 }
 // ---- screens
@@ -780,7 +945,7 @@ function tick() {
   const at = ["builder", "judge", "audit"].map((role) => workers.find((one) => one.role === role && isOn(one) && one.id)).find(Boolean);
   const tokens = {};
   let reread = 0;
-  for (const one of Object.values(counted)) {
+  for (const one of Object.values(counted).filter(({ fresh }) => fresh !== null)) {
     tokens[one.role] = (tokens[one.role] ?? 0) + one.fresh + one.out;
     reread += one.reread;
   }
@@ -799,7 +964,7 @@ function tick() {
     tokens, reread,
     // The tokens of each worker (new input and output), in all and today: [role, CLI, in all, today]. null: not logged.
     since: config.since,
-    spent: Object.fromEntries(Object.entries(counted).map(([name, one]) => [name, [one.role, one.cli ?? "claude", one.fresh + one.out, one.today ?? null]])),
+    spent: Object.fromEntries(Object.entries(counted).map(([name, one]) => [name, [one.role, one.cli ?? "claude", one.fresh === null ? null : one.fresh + one.out, one.today ?? null]])),
     signals: Object.fromEntries([...things].filter(([name]) => name.startsWith("signal:")).map(([name, { n, fresh }]) => [name.slice(7), [n, fresh]])),
     stack: stack ?? null,
     git: repo ? { web: repo.web, branch: repo.branch, ahead: repo.ahead } : null,
@@ -958,6 +1123,10 @@ async function main() {
         soon = setTimeout(() => void readSessions(), 60);
     });
     readSockets();
+    // The logs a seat of another CLI owned before, for its tokens in all; then its worker, on a clock.
+    for (const { seat, cli } of otherSeats) for (const path of owned[seat] ?? []) if (clis[cli]?.read) feedLog(cli, path, null);
+    void readOthers();
+    if (otherSeats.length) setInterval(() => void readOthers(), 1000);
     watch(sockets, () => setTimeout(readSockets, 100));
     if (config.arch) {
         void readArch();
