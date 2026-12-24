@@ -14,8 +14,14 @@ const OTHER = "other-owner-token-0123456789ab";
 // A Keel that knows three tokens: the owner's of the account acme, a worker's, and the owner's of the account bolt.
 async function site(t) {
   const keelPort = await freePort();
+  const outs = []; // the tokens Keel was told to forget (POST /keel/api/logout)
   const keel = createServer((req, res) => {
     const token = (req.headers.authorization ?? "").slice(7);
+    if (req.method === "POST" && req.url === "/keel/api/logout") {
+      outs.push(token);
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end('{"ok":true}');
+    }
     const status = req.url !== "/keel/api/settings" ? 404 : token === OWNER || token === OTHER ? 200 : token === WORKER ? 403 : 401;
     res.writeHead(status, { "content-type": "application/json" });
     res.end(JSON.stringify(status === 200 ? { signIns: [{ account: token === OTHER ? "bolt" : "acme", name: "ann" }] } : { error: "no" }));
@@ -33,7 +39,7 @@ async function site(t) {
     const { code } = (await call(`${at}/code`, { method: "POST", body: {}, headers: { cookie } })).json;
     return { code, ...(await call(`${at}/pair`, { method: "POST", body: { code, pc: "desk" } })).json };
   };
-  return { at, data, signIn, connect };
+  return { at, data, signIn, connect, outs };
 }
 const ping = (at, key, body) => call(`${at}/ping`, { method: "POST", body, headers: { authorization: `Bearer ${key}` } });
 
@@ -84,6 +90,22 @@ test("a reload gets the sign-in back by the cookie, and sign-out ends it", async
   await call(`${at}/out`, { method: "POST", body: {}, headers: { cookie } });
   assert.deepEqual((await call(`${at}/resume`, { method: "POST", body: {}, headers: { cookie } })).json, {});
   assert.equal((await call(`${at}/ticks`, { headers: { cookie } })).status, 401);
+});
+
+// OWNER WORDS 12-24 12:41 (verbatim in ~/keel-panel/JOB-MENUS.md): "If I sign out I should sign out of everything???"
+// The sign-out of this half is asked by every page of the site (Arch, the landing, Keel's page, the Helm): it ends the
+// cookie here AND has Keel forget the token, so no page has to hold the token to end it.
+test("sign-out ends the Keel sign-in too: Keel is told to forget the token, once, and a sign-out with no sign-in tells it nothing", async (t) => {
+  const { at, signIn, outs } = await site(t);
+  const { cookie } = await signIn();
+  assert.equal((await call(`${at}/out`, { method: "POST", body: {} })).status, 200);
+  assert.deepEqual(outs, []);
+  const out = await call(`${at}/out`, { method: "POST", body: {}, headers: { cookie } });
+  assert.equal(out.status, 200);
+  assert.match(out.headers.get("set-cookie"), /^direct=; Path=\/direct\/;.*Max-Age=0/);
+  assert.deepEqual(outs, [OWNER]);
+  await call(`${at}/out`, { method: "POST", body: {}, headers: { cookie } });
+  assert.deepEqual(outs, [OWNER]);
 });
 
 test("a PC is connected by a code that works once", async (t) => {

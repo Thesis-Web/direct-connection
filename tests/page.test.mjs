@@ -136,6 +136,26 @@ test("the ways out: ExNulla to the landing page, Arch at /arch/ with its stack, 
   for (const key of ["'Alt ⇧E', 'ExNulla'", "'Alt ⇧S', 'The ExNulla site'"]) assert.ok(script.includes(`[${key}]`), key);
 });
 
+// OWNER WORDS 12-24 12:41 (verbatim in ~/keel-panel/JOB-MENUS.md): "If I sign out I should sign out of everything???
+// ... The sign in is global for the beta". There are three sign-ins under the one name (Keel's token, this page's
+// cookie, Arch's cookie): Sign out ends all three, and tells the other open pages of the site, which leave at once.
+// BOT WORDS: the telling is a BroadcastChannel named exnulla, the word 'out'; nothing is kept in the browser for it.
+test("Sign out is one for the whole site: Keel, this page's cookie and Arch; the other open pages are told and leave", () => {
+  const out = script.slice(script.indexOf("async function signOut()"), script.indexOf("function enter()"));
+  for (const path of ["/keel/api/logout", "/direct/out", "/api/logout"]) assert.ok(out.includes(`send('${path}', {})`), path);
+  assert.match(out, /told\.postMessage\('out'\);/);
+  assert.match(script, /const told = new BroadcastChannel\('exnulla'\);/);
+  assert.match(script, /told\.onmessage = \(e\) => \{ if \(e\.data === 'out' && token\) leave\(''\); \};/);
+});
+
+// OWNER WORDS 12-24 about 12:00, to the payments seat: "no way to get to an accounts page anywhere in any of the menu
+// cards... not on keel or arch or helm ... a link should be in each???"; 12:41 here: "the accounts page with stripe is
+// ready to be added to the menu's on the pages". BOT WORDS: it stands beside who is signed in, key A.
+test("the Menu has Account, to /account/, beside who is signed in", () => {
+  const menu = script.slice(script.indexOf("function menuBox()"), script.indexOf("// The settings of the build stack are Keel's own page"));
+  assert.ok(menu.includes("'Signed in as ' + account, keyed('A', el('a', { class: 'btn', href: '/account/' }, 'Account')), act('Sign out', 'Q', signOut)"));
+});
+
 // Owner, 12-23: "the site tab change the name to lab and point there".
 test("the left tab under Arch is Lab, to the ExNulla Lab at /lab/ (Alt Shift L), and the Menu has it too", () => {
   assert.match(page, /<a class="gtab" id="labTab" href="\/lab\/" title="The ExNulla Lab · Alt Shift L" aria-label="The ExNulla Lab"><span>Lab<\/span><kbd>Alt<br>⇧L<\/kbd><\/a>/);
