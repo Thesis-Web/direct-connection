@@ -55,7 +55,8 @@ function keepStacks() {
 const stacksOf = (account) => (Object.hasOwn(keelStacks, account) ? keelStacks[account] : (keelStacks[account] = []));
 const shown = (list) => ({ stacks: list.map(({ id, name, arch }) => ({ id, name, arch })) });
 // The layout of Keel's page for each account (owner 12-23: "storing the setup on the parents direct connection"):
-// which handler is in each of the eight places, and whether the Arch tab shows. Nothing else is kept with it.
+// which handler is in each of the eight places, whether the Arch tab shows and whether the Helm is plugged in. Nothing
+// else is kept with it.
 const layoutsFile = join(data, "layouts.json");
 let layouts = {};
 try {
@@ -236,6 +237,10 @@ const routes = {
     if (body.archTab !== undefined) {
       if (typeof body.archTab !== "boolean") throw new Refused(400, "Whether the Arch tab shows is yes or no.");
       next.archTab = body.archTab;
+    }
+    if (body.helmTab !== undefined) {
+      if (typeof body.helmTab !== "boolean") throw new Refused(400, "Whether the Helm is plugged in is yes or no.");
+      next.helmTab = body.helmTab;
     }
     layouts[account] = next;
     keepLayouts();

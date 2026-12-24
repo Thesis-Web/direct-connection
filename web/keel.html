@@ -106,6 +106,10 @@ nav { display: none; }
 #archTab[hidden] + #labTab { top: 50%; }
 #gitTab { right: 0; border-right: 0; border-radius: 11px 0 0 11px; }
 #moreTab { bottom: 0; left: 50%; transform: translateX(-50%); padding: 5px 16px; border-bottom: 0; border-radius: 11px 11px 0 0; }
+#helmTab { bottom: 0; left: calc(50% + 104px); padding: 5px 16px; border-bottom: 0; border-radius: 11px 11px 0 0; }
+#helm { position: fixed; left: 0; right: 0; bottom: 0; height: 94dvh; z-index: 60; display: flex; background: var(--bg); border: 1px solid var(--a); border-bottom: 0; border-radius: 14px 14px 0 0; overflow: hidden; box-shadow: 0 -14px 44px #000b; transform: translateY(101%); visibility: hidden; transition: transform 0.25s ease, visibility 0s 0.25s; }
+#helm.up { transform: none; visibility: visible; transition: transform 0.25s ease; }
+#helm iframe { flex: 1; border: 0; }
 dialog { width: min(94vw, 660px); max-height: 94dvh; color: inherit; overflow: auto; }
 dialog.whole { width: 96vw; height: 92dvh; max-width: none; padding: 0; overflow: hidden; }
 dialog.whole[open] { display: flex; flex-direction: column; }
@@ -174,9 +178,11 @@ code.cmd { display: block; margin: 6px 0 10px; padding: 9px 11px; background: #0
 <button class="gtab" id="archTab" type="button"><span>Arch</span><kbd>Alt<br>⇧A</kbd></button>
 <a class="gtab" id="labTab" href="/lab/" title="The ExNulla Lab · Alt Shift L" aria-label="The ExNulla Lab"><span>Lab</span><kbd>Alt<br>⇧L</kbd></a>
 <button class="gtab" id="gitTab" type="button"><span>Git</span><kbd>Alt<br>⇧G</kbd></button>
-<button class="gtab" id="moreTab" type="button" aria-expanded="false"><span>More handlers</span><kbd>M</kbd></button></div>
+<button class="gtab" id="moreTab" type="button" aria-expanded="false"><span>More handlers</span><kbd>M</kbd></button>
+<button class="gtab" id="helmTab" type="button" aria-expanded="false"><span>Helm</span><kbd>Alt ⇧H</kbd></button></div>
 <footer><span id="info" class="mono"></span><span id="help">← → between handlers　·　J K between parts　·　W opens the worker's window</span></footer>
 </main>
+<div id="helm" aria-hidden="true"></div>
 <dialog id="dlg"></dialog>
 <dialog id="full" class="whole"><div><h2 class="grow">Agents, levels and flows</h2><button id="fullClose" type="button">Close</button></div></dialog>
 <div id="toast" hidden role="status"></div>
@@ -283,15 +289,16 @@ async function readLayout() {
   const got = await send('/direct/layout').catch(() => null);
   if (!got) return;
   if (!got.layout) {
-    if (mem.get('slots', null) || mem.get('archTab', null) !== null) keepLayout();
+    if (mem.get('slots', null) || mem.get('archTab', null) !== null || mem.get('helmTab', null) !== null) keepLayout();
     return;
   }
   if (Array.isArray(got.layout.slots)) mem.set('slots', got.layout.slots);
   if (typeof got.layout.archTab === 'boolean') mem.set('archTab', got.layout.archTab);
+  if (typeof got.layout.helmTab === 'boolean') mem.set('helmTab', got.layout.helmTab);
   draw();
 }
 function keepLayout() {
-  void send('/direct/layout', { slots: mem.get('slots', []).slice(0, 8).map((r) => String(r ?? '')), archTab: mem.get('archTab', true) !== false }).catch(() => toast('The layout is kept in this browser only: the site did not take it.'));
+  void send('/direct/layout', { slots: mem.get('slots', []).slice(0, 8).map((r) => String(r ?? '')), archTab: mem.get('archTab', true) !== false, helmTab: mem.get('helmTab', true) !== false }).catch(() => toast('The layout is kept in this browser only: the site did not take it.'));
 }
 
 // ---- the ticks of the PC. The page asks once and is answered when something
@@ -449,6 +456,7 @@ function drawPanes() {
   const picks = slots();
   $('nav').replaceChildren(...picks.map((role, i) => role ? el('button', { type: 'button', class: role + (i === page ? ' selected' : ''), onclick: () => show(i) }, cap(role)) : null).filter(Boolean));
   $('#archTab').hidden = mem.get('archTab', true) === false;
+  $('#helmTab').hidden = mem.get('helmTab', true) === false;
   picks.forEach((role, i) => {
     const pane = panes[i] ??= newPane(i);
     const w = workerOf(role), text = role ? handlers?.find((h) => h.key === role)?.filled ?? null : '';
@@ -623,14 +631,15 @@ function connectBox() {
 function settingsBox() {
   box('Settings',
     el('label', { class: 'row' }, 'Show the Arch tab on the left', el('input', { type: 'checkbox', checked: mem.get('archTab', true), onchange: (e) => { mem.set('archTab', e.target.checked); keepLayout(); draw(); } })),
+    el('label', { class: 'row' }, 'Plug in the Helm: its tab on the bottom edge', el('input', { type: 'checkbox', checked: mem.get('helmTab', true), onchange: (e) => { mem.set('helmTab', e.target.checked); keepLayout(); draw(); } })),
     el('div', { class: 'row' }, 'Agents, levels and flows', el('button', { type: 'button', onclick: fullBox }, 'Open')),
     el('div', { class: 'row' }, paired ? 'A PC is connected to this account' : 'No PC is connected to this account', el('span', {}, el('button', { type: 'button', onclick: connectBox }, 'Connect a PC'), ' ', paired ? el('button', { type: 'button', onclick: async () => { await send('/direct/forget', {}).catch((e) => toast(e.message)); $('#dlg').close(); } }, 'Disconnect') : null)));
 }
-const KEYS = [['P', 'Projects'], ['1 to 8, ← →', 'Pick a handler'], ['J K, ↑ ↓', 'Next and previous part'], ['W', "Open the worker's window"], ['H', 'Put another handler in this place'], ['M', 'More or fewer handlers'], ['Alt ⇧A', 'Arch'], ['Alt ⇧G', 'Git'], ['Alt ⇧E', 'ExNulla'], ['Alt ⇧S', 'The ExNulla site'], ['Alt ⇧L', 'The ExNulla Lab'], ...SIGNALS.map(([, label, k]) => [k, label]), ['S', 'Start a build'], ['X', 'Stop after this turn'], ['⇧X', 'Stop now'], [',', 'Settings'], ['?', 'This list']];
+const KEYS = [['P', 'Projects'], ['1 to 8, ← →', 'Pick a handler'], ['J K, ↑ ↓', 'Next and previous part'], ['W', "Open the worker's window"], ['H', 'Put another handler in this place'], ['M', 'More or fewer handlers'], ['Alt ⇧A', 'Arch'], ['Alt ⇧G', 'Git'], ['Alt ⇧E', 'ExNulla'], ['Alt ⇧S', 'The ExNulla site'], ['Alt ⇧L', 'The ExNulla Lab'], ['Alt ⇧H', 'The Helm'], ...SIGNALS.map(([, label, k]) => [k, label]), ['S', 'Start a build'], ['X', 'Stop after this turn'], ['⇧X', 'Stop now'], [',', 'Settings'], ['?', 'This list']];
 function menuBox() {
   box('Menu', el('div', { class: 'row' }, 'Signed in as ' + account, el('span', {}, el('button', { type: 'button', onclick: settingsBox }, 'Settings'), ' ', el('button', { type: 'button', onclick: signOut }, 'Sign out'))),
     el('div', { class: 'row' }, 'Stop now', el('button', { type: 'button', onclick: () => { $('#dlg').close(); stopNow(); } }, 'Stop now')),
-    el('div', { class: 'row' }, 'Go to', el('span', {}, el('a', { class: 'btn', href: '/' }, 'ExNulla'), ' ', el('a', { class: 'btn', href: '/about/' }, 'ExNulla site'), ' ', el('a', { class: 'btn', href: '/lab/' }, 'Lab'), ' ', el('button', { type: 'button', onclick: openArch }, 'Arch'), ' ', el('button', { type: 'button', onclick: openGit }, 'Git'))),
+    el('div', { class: 'row' }, 'Go to', el('span', {}, el('a', { class: 'btn', href: '/' }, 'ExNulla'), ' ', el('a', { class: 'btn', href: '/about/' }, 'ExNulla site'), ' ', el('a', { class: 'btn', href: '/lab/' }, 'Lab'), ' ', el('button', { type: 'button', onclick: openArch }, 'Arch'), ' ', el('button', { type: 'button', onclick: openGit }, 'Git'), ' ', mem.get('helmTab', true) !== false ? el('button', { type: 'button', onclick: toggleHelm }, 'Helm') : null)),
     el('h1', {}, 'Keys'), ...KEYS.map(([k, what]) => el('div', { class: 'row' }, what, el('kbd', {}, k))));
 }
 // The settings of the build stack are Keel's own page, opened here with the sign-in there is.
@@ -660,14 +669,47 @@ $('#project').onclick = projectBox;
 $('#archTab').onclick = openArch;
 $('#gitTab').onclick = openGit;
 $('#moreTab').onclick = more;
+$('#helmTab').onclick = toggleHelm;
 $('#news').onclick = () => location.reload();
 
+// ---- the Helm: its own page, shown over this one while it is up; under it, no key of this page acts.
+function toggleHelm() {
+  const panel = $('#helm');
+  if (panel.classList.contains('up')) return helmDown();
+  if (mem.get('helmTab', true) === false) return toast('The Helm is not plugged in: Settings, Plug in the Helm.');
+  if ($('#dlg').open) $('#dlg').close();
+  let frame = panel.querySelector('iframe');
+  if (!frame) {
+    frame = el('iframe', { src: '/helm/', title: 'The Helm' });
+    frame.onload = () => { if (panel.classList.contains('up')) frame.contentWindow.focus(); };
+    panel.append(frame);
+  }
+  panel.classList.add('up');
+  panel.setAttribute('aria-hidden', 'false');
+  $('#helmTab').setAttribute('aria-expanded', 'true');
+  frame.focus();
+  frame.contentWindow?.focus();
+}
+function helmDown() {
+  const panel = $('#helm');
+  if (!panel.classList.contains('up')) return;
+  panel.classList.remove('up');
+  panel.setAttribute('aria-hidden', 'true');
+  $('#helmTab').setAttribute('aria-expanded', 'false');
+  window.focus();
+}
+addEventListener('message', (e) => { if (e.origin === location.origin && e.data?.helm === 'down') helmDown(); });
+
 document.addEventListener('keydown', (e) => {
+  if ($('#helm').classList.contains('up')) {
+    if (e.key === 'Escape' || (e.altKey && e.shiftKey && e.code === 'KeyH')) { e.preventDefault(); helmDown(); }
+    return;
+  }
   if ($('#main').hidden || $('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
   if (e.ctrlKey || e.metaKey) return;
   if (e.altKey) {
     // By the key's place, as in Arch: on a Mac, Option changes the letter.
-    const go = e.shiftKey ? { KeyG: openGit, KeyA: openArch, KeyE: () => (location.href = '/'), KeyS: () => (location.href = '/about/'), KeyL: () => (location.href = '/lab/') }[e.code] : null;
+    const go = e.shiftKey ? { KeyG: openGit, KeyA: openArch, KeyE: () => (location.href = '/'), KeyS: () => (location.href = '/about/'), KeyL: () => (location.href = '/lab/'), KeyH: toggleHelm }[e.code] : null;
     if (go) { e.preventDefault(); go(); }
     return;
   }
