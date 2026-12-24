@@ -90,6 +90,15 @@ article .flex [data-key] { opacity: 0; } article:hover .flex [data-key], article
 .ln { opacity: 0.7; }
 .line { font-size: 14px; line-height: 1.58; color: #e0e6eb; white-space: pre-wrap; margin: 6px 0 4px; }
 .line.head { font-weight: 650; color: #fff; margin-bottom: 0; }
+[data-ln] { position: relative; margin: 0; padding: 1px 4px 1px 30px; border-radius: 4px; } [data-ln].gap { margin-top: 9px; } [data-ln].head { margin: 6px 0 4px; }
+[data-ln]::before { content: attr(data-ln); position: absolute; left: 0; top: 4px; width: 24px; text-align: right; font: 10.5px/1.5 ui-monospace, Consolas, monospace; font-weight: 450; color: var(--dim); opacity: 0.6; }
+[data-ln].on { background: color-mix(in srgb, var(--ink) 15%, transparent); } [data-ln].on::before { opacity: 1; color: var(--ink); }
+.notes { margin: 4px 0 8px 30px; padding-left: 8px; border-left: 3px solid #2f8f7a; font-size: 13px; line-height: 1.5; color: var(--dim); } .gone { opacity: 0.75; font-style: italic; } .gone, .ed { margin-left: 30px; }
+.nentry { margin: 5px 0; } .nentry .ntext { white-space: pre-wrap; color: #e0e6eb; } .nentry.superseded .ntext { text-decoration: line-through; }
+.nentry.superseded, .nentry.archived, .nentry.historical { opacity: 0.62; } .nmeta, .nlog { display: block; font-size: 12px; } .nlog { padding-left: 14px; }
+.nstatus { font: 600 11px ui-monospace, Consolas, monospace; border: 1px solid; border-radius: 6px; padding: 1px 6px; margin-right: 6px; background: none; text-transform: uppercase; }
+.nstatus.current { color: #3fb96b; } .nstatus.proposed { color: #d4a514; border-style: dashed; } .nstatus.superseded, .nstatus.archived, .nstatus.historical { color: #8b979d; }
+.pick { display: block; margin: 4px 0; font-size: 13px; } .pick input { width: auto; margin-right: 6px; }
 .line code { font: 12.5px ui-monospace, Consolas, monospace; color: var(--ink); }
 mark { color: #0f2420; background: #ffdf91; border-radius: 2px; }
 .empty { margin: 18px 14px; color: var(--dim); font-size: 14px; }
@@ -471,18 +480,19 @@ function drawPanes() {
   $('#helmTab').hidden = mem.get('helmTab', true) === false;
   picks.forEach((role, i) => {
     const pane = panes[i] ??= newPane(i);
-    const w = workerOf(role), text = role ? handlers?.find((h) => h.key === role)?.filled ?? null : '';
+    const own = role ? handlers?.find((h) => h.key === role) : null, w = workerOf(role), text = role ? own?.filled ?? null : '', noted = JSON.stringify(own?.notes ?? 0);
     const why = !archIn ? 'in' : !archStack ? 'none' : handlers ? 'has' : 'off';
     pane.node.className = 'pane ' + role + ' ' + (w?.state ?? '') + (i === page ? ' visible' : '');
     if (pane.editing) return;
-    if (pane.role !== role || pane.text !== text || pane.why !== why) {
+    if (pane.role !== role || pane.text !== text || pane.why !== why || pane.noted !== noted) {
       // The same handler at a new revision of the stack (each title carries "· r<rev>", and the PC reads Arch every
       // 30 s): the pane keeps its scroll and its marked card, so it does not look like a refresh (owner 12-23 12:52).
-      const same = pane.role === role && pane.why === why && !!pane.text && !!text, top = pane.body.scrollTop, was = pane.at;
-      Object.assign(pane, { role, text, why, at: -1 });
+      const same = pane.role === role && pane.why === why && !!pane.text && !!text, top = pane.body.scrollTop, was = pane.at, line = pane.ln;
+      Object.assign(pane, { role, text, why, noted, at: -1 });
       fill(pane);
       if (same) {
         if (was >= 0 && was < pane.cards.length) mark(pane, was);
+        markLine(pane, line);
         pane.body.scrollTop = top;
       }
     }
@@ -503,65 +513,149 @@ function newPane(i) {
 function rich(text) {
   return text.replace(/^- /gm, '• ').split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/).map((p) => p.length > 4 && p.startsWith('**') ? el('strong', {}, p.slice(2, -2)) : p.length > 2 && p.startsWith('`') ? el('code', {}, p.slice(1, -1)) : p);
 }
+const ownOf = (pane) => handlers?.find((h) => h.key === pane?.role);
 function fill(pane) {
   pane.name.textContent = pane.role ? cap(pane.role) : 'Empty';
   pane.jump.hidden = !pane.text;
-  pane.cards = [];
-  let ln = 1;
-  if (pane.text) for (const part of pane.text.split(/^(?=#{1,3} )/m)) {
-    const at = ln;
-    ln += part.split('\n').length - 1;
-    if (!part.trim()) continue;
-    const head = /^#+ (.*)\n?/.exec(part), i = pane.cards.length;
-    const card = el('article', { onclick: () => mark(pane, i) }, el('div', { class: 'flex' }, el('span', { class: 'key' }, pane.role[0].toUpperCase() + (i + 1)), el('small', { class: 'ln' }, ':' + at), el('span', { class: 'grow' }),
-      canEdit ? el('button', { type: 'button', class: 'tiny', 'data-key': 'E', title: 'Edit this part of the handler', onclick: (e) => { e.stopPropagation(); editPart(pane, i); } }, 'Edit') : null),
-      head ? el('div', { class: 'line head' }, head[1]) : null, el('div', { class: 'line' }, ...rich((head ? part.slice(head[0].length) : part).trim())));
-    card.name = head?.[1] ?? 'Start';
-    pane.cards.push(card);
-  }
+  Object.assign(pane, { cards: [], lines: [], row: null, ln: 0 });
+  const notes = ownOf(pane)?.notes ?? null, canNote = canEdit && !!notes, tag = pane.role ? pane.role[0].toUpperCase() : '';
+  let card = null, gap = false;
+  // Each line with its number; a heading starts a part (B1, B2 ...).
+  if (pane.text) pane.text.split('\n').forEach((text, k) => {
+    const ln = k + 1, head = /^#{1,3} (.*)/.exec(text);
+    if (!text.trim()) return void (gap = !!card);
+    if (head || !card) {
+      const i = pane.cards.length, at = (run) => (e) => { e.stopPropagation(); if (pane.at !== i) mark(pane, i); run(pane, pane.ln); };
+      card = el('article', { onclick: () => pane.at !== i && mark(pane, i) }, el('div', { class: 'flex' }, el('span', { class: 'key' }, tag + (i + 1)), el('small', { class: 'ln' }, ':' + ln), el('span', { class: 'grow' }),
+        canNote ? el('button', { type: 'button', class: 'tiny', 'data-key': 'N', title: 'Write a note on the marked line', onclick: at(noteBox) }, '+ Note') : null,
+        canEdit ? el('button', { type: 'button', class: 'tiny', 'data-key': 'E', title: 'Edit the marked line of the handler', onclick: at(editLine) }, 'Edit') : null));
+      Object.assign(card, { name: head?.[1] ?? 'Start', at: i });
+      pane.cards.push(card);
+      gap = false;
+    }
+    const row = el('div', { class: 'line' + (head ? ' head' : '') + (gap ? ' gap' : ''), 'data-ln': String(ln), onclick: (e) => { e.stopPropagation(); markLine(pane, ln); } }, ...(head ? [head[1]] : rich(text)));
+    Object.assign(row, { ln, card: card.at });
+    gap = false;
+    pane.lines.push(row);
+    card.append(row);
+    const mine = notes?.filter((e) => e.ln === ln) ?? [];
+    if (mine.length) card.append(notesView(pane, mine));
+  });
   pane.count.textContent = pane.cards.length || '';
-  pane.jump.replaceChildren(el('option', { value: '' }, 'Jump to section'), ...pane.cards.map((c, i) => el('option', { value: i }, pane.role[0].toUpperCase() + (i + 1) + ' · ' + c.name)));
-  pane.body.replaceChildren(...(pane.cards.length ? pane.cards : [pane.role && pane.why === 'none'
+  pane.jump.replaceChildren(el('option', { value: '' }, 'Jump to section'), ...pane.cards.map((c, i) => el('option', { value: i }, tag + (i + 1) + ' · ' + c.name)));
+  pane.body.replaceChildren(...(pane.cards.length ? [...pane.cards, goneNotes(pane, notes)].filter(Boolean) : [pane.role && pane.why === 'none'
     ? el('p', { class: 'empty' }, 'No Arch project found for this project.', ' ', el('button', { type: 'button', class: 'tiny', onclick: (e) => { e.stopPropagation(); void addArch(); } }, 'Add new'))
     : el('p', { class: 'empty' }, !pane.role ? 'Press Handler to put one here.' : handlers ? 'Arch has no handler named ' + pane.role + ' in this stack.' : 'The handlers are in Arch. Sign in to Arch with the same name and password to see them.')]));
 }
-// ---- A panel edits its handler, part by part, in its place (owner 12-23: "update the reader to an editor for the
-// handlers"; "like arch in the page line by line"). The part is edited as it is written in Arch (its <places> not filled
-// in) and the handler is saved where it is kept, by Arch's own call: a new revision there, the one before stays in its
-// History. Arch refuses a sign-in whose level may not change handlers (his rule: only humans or the orch).
-const partsOf = (text) => text.split(/^(?=#{1,3} )/m);
-function editPart(pane, i) {
-  const own = handlers?.find((h) => h.key === pane.role), card = pane.cards[i];
-  if (!canEdit || !own || !card || pane.editing) return;
-  const parts = partsOf(own.text), at = parts.map((p, k) => p.trim() ? k : -1).filter((k) => k >= 0)[i], was = parts[at];
-  const area = el('textarea', { rows: String(Math.min(28, was.split('\n').length + 1)), spellcheck: 'false', 'aria-label': 'This part of the handler' });
-  const leave = () => { pane.editing = false; pane.text = null; drawPanes(); };
+// ---- A panel edits its handler line by line, in its place (owner 12-24: "a line editor ... the same editor that [Arch]
+// uses but desined for keel"). The line is edited as written in Arch (its <places> not filled in) and the handler is saved
+// where it is kept, by Arch's own call, which refuses a level that may not change handlers (his rule).
+function editLine(pane, ln) {
+  const own = ownOf(pane), row = pane?.lines.find((r) => r.ln === ln), lines = own?.text.split('\n') ?? [], was = lines[ln - 1];
+  if (!canEdit || !row || was === undefined || pane.editing) return;
+  const area = el('textarea', { rows: String(Math.max(2, Math.min(14, Math.ceil(was.length / 40) + 1))), spellcheck: 'false', 'aria-label': 'Line ' + ln + ' of the handler' });
+  const leave = () => { pane.editing = false; pane.noted = null; drawPanes(); };
   const save = async () => {
-    parts[at] = area.value.trim() ? area.value.trimEnd() + /\s*$/.exec(was)[0] : '';
+    const now = area.value.replace(/\r/g, '').replace(/\n+$/, ''), next = lines.slice();
+    if (now === was) return leave();
+    next.splice(ln - 1, 1, ...(now.trim() ? now.split('\n') : []));
+    if (!now.trim() && ln > 1 && !next[ln - 2].trim() && !(next[ln - 1] ?? 'x').trim()) next.splice(ln - 1, 1);
     try {
-      const got = await send('/api/handlersave', { stack: archStack.id, rev: handRev, key: pane.role, text: parts.join('') });
+      const got = await send('/api/handlersave', { stack: archStack.id, rev: handRev, key: pane.role, text: next.join('\n') });
       pane.editing = false;
       await readArch();
-      toast(cap(pane.role) + ' · ' + pane.role[0].toUpperCase() + (i + 1) + ' saved' + (got?.rev ? ' · r' + got.rev : ''));
+      toast(cap(pane.role) + ' · line ' + ln + (now.trim() ? ' saved' : ' removed') + (got?.rev ? ' · r' + got.rev : ''));
     } catch (error) { toast(error.message); }
   };
-  area.value = was.trimEnd();
+  area.value = was;
   area.onkeydown = (e) => {
     if (e.key === 'Escape') { e.preventDefault(); leave(); }
-    else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void save(); }
+    else if ((e.ctrlKey || e.metaKey) && (e.key === 'Enter' || e.key.toLowerCase() === 's')) { e.preventDefault(); void save(); }
   };
-  mark(pane, i);
+  markLine(pane, ln);
   pane.editing = true;
-  card.onclick = null;
-  card.replaceChildren(el('div', { class: 'flex' }, el('span', { class: 'key' }, 'Editing ' + pane.role[0].toUpperCase() + (i + 1)), el('span', { class: 'grow' }),
-    el('button', { type: 'button', class: 'tiny accent', title: 'Ctrl Enter', onclick: () => void save() }, 'Save'), el('button', { type: 'button', class: 'tiny', title: 'Esc', onclick: leave }, 'Cancel')),
-    area, el('small', {}, 'As it is written in Arch: a word in <angle brackets> is filled in when the handler is handed out. Save makes a new revision of the stack; the one before stays in its History.'));
+  row.replaceWith(el('div', { class: 'ed', onclick: (e) => e.stopPropagation() }, el('div', { class: 'flex' }, el('span', { class: 'key' }, 'Editing line ' + ln), el('span', { class: 'grow' }),
+    el('button', { type: 'button', class: 'tiny accent', title: 'Ctrl Enter, or Ctrl S', onclick: () => void save() }, 'Save'), el('button', { type: 'button', class: 'tiny', title: 'Esc', onclick: leave }, 'Cancel')),
+    area, el('small', {}, 'As written in Arch: a word in <angle brackets> is filled in when the handler is handed out. Return starts a new line; emptied, the line is removed. Save makes a new revision; the one before stays in the History.')));
   area.focus();
 }
-function mark(pane, i) {
+// ---- Notes on a line of a handler (owner 12-24: "add a note or an update to that line"). BOT WORDS: kept where the
+// handler is kept (Arch, from build 60), built as a ruling is on a line of a stack; an update replaces the note before it.
+const NOTE_AS = ['current', 'proposed', 'archived', 'historical'], cutTo = (t, n) => t.length > n ? t.slice(0, n - 1) + '…' : t;
+function notesView(pane, list) {
+  const live = list.filter((e) => e.status === 'current' || e.status === 'proposed'), old = list.filter((e) => !live.includes(e));
+  const one = (e) => el('div', { class: 'nentry ' + e.status },
+    canEdit ? el('button', { type: 'button', class: 'nstatus ' + e.status, title: 'Change the status of ' + e.id, onclick: () => statusBox(pane, e) }, e.status) : el('span', { class: 'nstatus ' + e.status }, e.status),
+    el('b', {}, e.id + ' '), el('span', { class: 'ntext' }, e.text), e.why ? el('span', { class: 'nmeta' }, 'Why · ' + e.why) : null,
+    el('span', { class: 'nmeta' }, e.at + ' UTC · r' + e.rev + ' · ' + e.by + ' (' + e.level + ')' + (e.over ? ' · replaces ' + e.over.join(', ') : '') + (e.under ? ' · replaced by ' + e.under : '')),
+    ...(e.log ?? []).map((c) => el('span', { class: 'nlog' }, c.at + ' UTC · r' + c.rev + ' · ' + c.was + ' → ' + c.status + ' · ' + c.by + ' (' + c.level + ')' + (c.note ? ' · ' + c.note : ''))));
+  return el('div', { class: 'notes', onclick: (e) => e.stopPropagation() }, ...live.map(one),
+    old.length ? el('details', { open: !live.length }, el('summary', {}, old.length + ' superseded, archived or historical'), ...old.map(one)) : null);
+}
+function goneNotes(pane, notes) {
+  const gone = notes?.filter((e) => !e.ln) ?? [], lines = [...new Set(gone.map((e) => e.line))];
+  return gone.length ? el('article', {}, el('div', { class: 'line head' }, 'Notes of lines no longer in the handler'),
+    ...lines.flatMap((line) => [el('div', { class: 'line gone' }, line), notesView(pane, gone.filter((e) => e.line === line))])) : null;
+}
+function noteBox(pane, ln = pane?.ln) {
+  const own = ownOf(pane), line = own?.text.split('\n')[ln - 1];
+  if (!canEdit || !own?.notes || !line?.trim()) return;
+  const text = el('textarea', { rows: '4', maxlength: '4000' }), why = el('textarea', { rows: '2', maxlength: '2000' }), status = el('select', {}, ...NOTE_AS.map((s) => el('option', { value: s }, s)));
+  const over = own.notes.filter((e) => e.ln === ln && e.status !== 'superseded').map((e) => [e, el('input', { type: 'checkbox' })]);
+  const add = async () => {
+    try {
+      const got = await send('/api/handlernote', { stack: archStack.id, rev: handRev, key: pane.role, ln, line: line, text: text.value, why: why.value, status: status.value, over: over.filter(([, t]) => t.checked).map(([e]) => e.id) });
+      $('#dlg').close();
+      await readArch();
+      toast('Note added · ' + got.entry + ' · ' + status.value);
+    } catch (error) { toast(error.message); }
+  };
+  box('Note · ' + cap(pane.role) + ' · line ' + ln, el('p', {}, cutTo(line, 400)),
+    field('The note', 'What this line means, what it does not mean, or what changed and why. Builders read it too: never put an expected output in it.', text),
+    field('Why · optional', 'The words it rests on.', why),
+    field('Status', 'Current: it stands. Proposed: not agreed yet. Archived, historical: kept for the record.', status),
+    el('div', { class: 'field', hidden: !over.length }, el('b', {}, 'Replaces · for an update'), el('small', {}, 'The notes this one takes the place of. They stay, marked superseded.'),
+      ...over.map(([e, t]) => el('label', { class: 'pick' }, t, e.id + ' · ' + e.status + ' · ' + cutTo(e.text, 90)))),
+    el('div', { class: 'acts' }, el('button', { type: 'button', class: 'accent', onclick: add }, 'Add')));
+  text.focus();
+}
+function statusBox(pane, e) {
+  const others = ownOf(pane)?.notes.filter((x) => x.id !== e.id && x.ln === e.ln && x.line === e.line) ?? [];
+  const status = el('select', {}, ...[...NOTE_AS, 'superseded'].filter((s) => s !== e.status).map((s) => el('option', { value: s }, s)));
+  const under = el('select', {}, ...others.map((x) => el('option', { value: x.id }, x.id + ' · ' + x.status + ' · ' + cutTo(x.text, 60)))), note = el('input', { maxlength: '400' });
+  const by = field('Replaced by', others.length ? 'The note of this line that took its place.' : 'Write the note that replaces it first.', under);
+  const show = () => { by.hidden = status.value !== 'superseded'; };
+  const change = async () => {
+    try {
+      await send('/api/handlernotestatus', { stack: archStack.id, rev: handRev, key: pane.role, entry: e.id, status: status.value, under: status.value === 'superseded' ? under.value : '', note: note.value });
+      $('#dlg').close();
+      await readArch();
+      toast(e.id + ' · ' + e.status + ' → ' + status.value);
+    } catch (error) { toast(error.message); }
+  };
+  status.onchange = show;
+  show();
+  box('Status · ' + e.id, el('p', {}, e.text), field('New status', 'Now ' + e.status + '. The change is kept in the note, with your name and the time.', status), by,
+    field('Note · optional', 'Why the status changes.', note), el('div', { class: 'acts' }, el('button', { type: 'button', class: 'accent', onclick: change }, 'Change the status')));
+}
+function mark(pane, i, ln) {
   pane.cards[pane.at]?.classList.remove('active');
+  pane.row?.classList.remove('on');
   pane.at = i;
   pane.cards[i]?.classList.add('active');
+  pane.row = pane.lines.find((r) => r.card === i && (!ln || r.ln === ln)) ?? null;
+  pane.row?.classList.add('on');
+  pane.ln = pane.row?.ln ?? 0;
+}
+function markLine(pane, ln) {
+  const row = pane.lines.find((r) => r.ln === ln);
+  if (row) mark(pane, row.card, ln);
+}
+function stepLine(d) {
+  const pane = panes[page], row = pane?.lines[Math.max(0, Math.min(pane.lines.length - 1, pane.lines.indexOf(pane.row) + d))];
+  if (!row) return;
+  mark(pane, row.card, row.ln);
+  row.scrollIntoView({ block: 'nearest' });
 }
 function show(i) {
   const most = $('#gridB').hidden && innerWidth > 1000 ? 4 : 8;
@@ -744,7 +838,7 @@ async function loginsBox() {
 // One Menu, built as Arch's (owner 12-23 22:35: "arch menu is the best we have"; "I would think settings would be inside
 // menu on keel"): for each thing a heading, what it is and why, its buttons with their keys; the keys last.
 const settingsBox = () => menuBox();
-const KEYS = [['P', 'Projects'], ['1 to 8, ← →', 'Pick a handler'], ['J K, ↑ ↓', 'Next and previous part'], ['W', "Open the worker's window"], ['H', 'Put another handler in this place'], ['E', 'Edit the marked part of the handler (Ctrl Enter saves, Esc leaves)'], ['M', 'More or fewer handlers'], ['Alt ⇧A', 'Arch'], ['Alt ⇧G', 'Git'], ['Alt ⇧E', 'ExNulla'], ['Alt ⇧S', 'The ExNulla site'], ['Alt ⇧L', 'The ExNulla Lab'], ['Alt ⇧H', 'The Helm'], ...SIGNALS.map(([, label, k]) => [k, label]), ['S', 'Start a build'], ['X', 'Stop after this turn'], ['⇧X', 'Stop now'], [', or ?', 'This Menu: the settings and every key']];
+const KEYS = [['P', 'Projects'], ['1 to 8, ← →', 'Pick a handler'], ['J K', 'Next and previous part'], ['↑ ↓', 'Next and previous line'], ['W', "Open the worker's window"], ['H', 'Put another handler in this place'], ['E', 'Edit the marked line of the handler (Ctrl Enter saves, Esc leaves)'], ['N', 'Write a note on the marked line of the handler'], ['M', 'More or fewer handlers'], ['Alt ⇧A', 'Arch'], ['Alt ⇧G', 'Git'], ['Alt ⇧E', 'ExNulla'], ['Alt ⇧S', 'The ExNulla site'], ['Alt ⇧L', 'The ExNulla Lab'], ['Alt ⇧H', 'The Helm'], ...SIGNALS.map(([, label, k]) => [k, label]), ['S', 'Start a build'], ['X', 'Stop after this turn'], ['⇧X', 'Stop now'], [', or ?', 'This Menu: the settings and every key']];
 function menuBox() {
   const part = (title, words, ...acts) => [el('h3', {}, title), el('p', {}, words), el('div', { class: 'acts' }, ...acts)];
   const act = (words, key, onclick) => el('button', { type: 'button', 'data-key': key, onclick }, words);
@@ -864,9 +958,9 @@ document.addEventListener('keydown', (e) => {
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   const signal = SIGNALS.find(([, , s]) => s.toLowerCase() === k);
   const run = /^[1-8]$/.test(k) ? () => { if (k > 4 && $('#gridB').hidden) more(); show(k - 1); } : signal ? () => openSignal(signal[0]) : {
-    ArrowLeft: () => show(page - 1), ArrowRight: () => show(page + 1), j: () => step(1), ArrowDown: () => step(1), k: () => step(-1), ArrowUp: () => step(-1),
+    ArrowLeft: () => show(page - 1), ArrowRight: () => show(page + 1), j: () => step(1), k: () => step(-1), ArrowDown: () => stepLine(1), ArrowUp: () => stepLine(-1),
     w: () => { const w = workerOf(slots()[page]); w ? openWorker(w) : toast('No worker of this handler is running.'); }, h: () => pickBox(page), m: more,
-    e: () => editPart(panes[page], Math.max(0, panes[page]?.at ?? 0)), s: start, x: e.shiftKey ? stopNow : stop, ',': settingsBox, '?': menuBox, p: projectBox,
+    e: () => editLine(panes[page], panes[page]?.ln || panes[page]?.lines[0]?.ln), n: () => noteBox(panes[page], panes[page]?.ln || panes[page]?.lines[0]?.ln), s: start, x: e.shiftKey ? stopNow : stop, ',': settingsBox, '?': menuBox, p: projectBox,
   }[k];
   if (!run || e.repeat && !/^(j|k|Arrow)/.test(k)) return;
   e.preventDefault();

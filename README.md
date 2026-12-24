@@ -52,6 +52,17 @@ Screens, prompts and log texts never reach the site. The site tells a PC one
 thing, in the answer to its tick: the version to renew to. Verdicts and
 handlers are read by the page from Arch; they are not held here.
 
+A panel of the page is also the editor of its handler, line by line, as Arch
+edits a line of a stack: each line stands with its number, ↑ ↓ (or a click)
+mark one, E edits it in its place (Ctrl Enter or Ctrl S saves, Esc leaves;
+Return starts a new line; emptied, the line is removed). The line is edited as
+it is written in Arch and the handler is saved there by Arch's own call
+(`handlersave`): a new revision of the stack. N writes a note on the marked
+line (`handlernote`, Arch from its build 60): what the line means, why, a
+status; an update is a new note that replaces the one before, which stays.
+Edit and + Note show only for a sign-in Arch lets change handlers; a worker's
+sign-in does not. With an Arch that keeps no such notes, none are offered.
+
 A refresh of the browser refreshes the PC too. When the page loads and the PC
 runs another version than the site hands out, the page asks once; the PC hears
 it in the answer to its next tick (within half a minute), takes the package
