@@ -81,6 +81,19 @@ test("the Helm's ghost tab on the bottom edge: Alt Shift H brings the Helm up ov
   assert.match(script, /\$\('#helmTab'\)\.onclick = toggleHelm;/);
 });
 
+// OWNER WORDS (JOB-HELM.md, his list 12-23): "SETUPS FOR BOTH ARCH AND KEEL ... ALL IN ONE PLACE". BOT WORDS: the Helm's
+// Setups open this page's own boxes by the address, #open=setup|projects|settings|connect: once the stacks are read after
+// the sign-in, and again when only the address changes (the Helm shown over this page); the Helm is put down first.
+test("the Helm's Setups open a box of Keel's page by the address, #open=, once, and put the Helm down first", () => {
+  assert.match(script, /const OPEN = \{ setup: \(\) => fullBox\(\), projects: \(\) => projectBox\(\), settings: \(\) => settingsBox\(\), connect: \(\) => connectBox\(\) \};/);
+  const open = script.slice(script.indexOf("function openAsked()"), script.indexOf("addEventListener('hashchange', openAsked);"));
+  assert.ok(open.length > 0, "openAsked, answered on a change of the address");
+  assert.match(open, /if \(!what \|\| \$\('#main'\)\.hidden\) return;/);
+  assert.match(open, /q\.delete\('open'\);\s+history\.replaceState\(/);
+  assert.ok(open.indexOf("helmDown();") > 0 && open.indexOf("helmDown();") < open.indexOf("OPEN[what]?.();"), "the Helm goes down, then the box opens");
+  assert.match(script, /void readArch\(\)\.then\(openAsked\);/);
+});
+
 test("the Helm is plugged in or not by a setting kept for the account; on a phone it is in the Menu", () => {
   assert.match(script, /\$\('#helmTab'\)\.hidden = mem\.get\('helmTab', true\) === false/);
   assert.match(script, /'Plug in the Helm: its tab on the bottom edge'/);
