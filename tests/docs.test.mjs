@@ -56,6 +56,17 @@ test("a run is a turn: from its first tick to the next turn's start; a turn with
   assert.equal(runAt(runs, "2027-01-16T00:00:00.000Z"), "T3");
 });
 
+test("turns counted again from 1 (a new Keel account) are put in the order of their time, not of their number", () => {
+  const late = parseSheet("# Turn 1 check list: E1.9\n\n- [x] orch: builder spun up on the block · 2027-01-15T10:00:00.000Z · orch-2\n", 1);
+  const early = parseSheet("# Turn 2 check list: E1.7\n\n- [x] orch: builder spun up on the block · 2027-01-15T08:00:00.000Z · orch-2\n", 2);
+  const runs = runsOf([late, early]);
+  assert.deepEqual(runs.map(({ id, from, to }) => [id, from, to]), [
+    ["T2", "2027-01-15T08:00:00.000Z", "2027-01-15T10:00:00.000Z"],
+    ["T1", "2027-01-15T10:00:00.000Z", null],
+  ]);
+  assert.equal(runAt(runs, "2027-01-15T10:30:00.000Z"), "T1");
+});
+
 test("a session that stays stalled, or waits on the user, is one row with how long, not a row each 5 minutes", () => {
   const still = (at, state = "stalled") => ({ at, worker: "orch", cli: "claude", line: "E1.7", calls: 0, reread: 0, cached: 0, fresh: 0, out: 0, state, why: "no word from the model" });
   const folded = foldLedger([still("2027-01-15T08:00:00.000Z"), still("2027-01-15T08:05:00.000Z"), still("2027-01-15T08:10:00.000Z"), still("2027-01-15T08:15:00.000Z", "you")]);
