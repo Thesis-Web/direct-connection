@@ -48,9 +48,37 @@ const json = (text) => {
 const n = (value) => (Number.isFinite(value) ? value : 0);
 const timeOf = (text) => (typeof text === "string" ? Date.parse(text) : NaN);
 
-// One line of a log read a line at a time: what it tells. { cwd }, { model }, { busy }, and the tokens of one turn
-// { key, at, fresh, reread, out }: fresh = input not read again from a cache, reread = read again, out = written.
-// The key names the turn, so that a turn logged twice is counted once.
+// A worker stopped (OWNER WORDS, his list 12-23: "lost internet or api to the agents or limit blocks"): why in a word,
+// "limit", "lost the line" (no internet, or no answer from the API) or "error"; when; and when a limit resets (ms) or
+// null. The text of the error stays on the PC.
+const stop = (why, at, resets = null) => ({ why, at, resets: resets || null });
+// Claude Code: the error entry it writes in the log of the session when it gives up (the shapes read on this hub, 12-23).
+// A subagent's is not the worker's.
+export function stoppedOf(entry) {
+  if (!entry?.isApiErrorMessage || entry.isSidechain) return null;
+  const at = timeOf(entry.timestamp);
+  if (entry.error === "rate_limit" || entry.apiError === "usage_limit_reached") {
+    return stop("limit", at, n(entry.apiErrorParams?.rate_limit_info?.resetsAt ?? entry.quotaLimits?.resetsAt) * 1000);
+  }
+  if (entry.apiError === "connection_failed" || entry.error === "server_error") return stop("lost the line", at);
+  return stop("error", at);
+}
+// Codex: a limit reached, in the rate limits its token count carries: the window used up that resets last.
+function limitOf(limits) {
+  if (!limits || typeof limits !== "object") return null;
+  const windows = [limits.primary, limits.secondary].filter((one) => one && typeof one === "object");
+  let full = windows.filter((one) => n(one.used_percent) >= 100);
+  if (full.length === 0 && !limits.rate_limit_reached_type) return null;
+  if (full.length === 0) full = windows.toSorted((a, b) => n(b.used_percent) - n(a.used_percent)).slice(0, 1);
+  return { resets: Math.max(0, ...full.map((one) => n(one.resets_at))) * 1000 };
+}
+const CODEX_LIMIT = /usage_limit|usage limit|rate.?limit|quota/i;
+const CODEX_LINE = /connection|disconnected|stream|network|timed? ?out|error sending request|server_error|too_many_failed|overloaded/i;
+
+// One line of a log read a line at a time: what it tells. { cwd }, { model }, { busy }, { stopped }, and the tokens of
+// one turn { key, at, fresh, reread, out }: fresh = input not read again from a cache, reread = read again, out =
+// written. The key names the turn, so that a turn logged twice is counted once.
+// Codex's error event and its rate limits are read as codex-rs writes them; no log on this hub holds one yet (12-23).
 export function readLine(kind, line) {
   if (kind !== "codex") return [];
   const entry = json(line);
@@ -60,9 +88,19 @@ export function readLine(kind, line) {
   if (entry.type === "turn_context") return typeof p.model === "string" ? [{ model: p.model }] : [];
   if (p.type === "task_started") return [{ busy: true }];
   if (p.type === "task_complete" || p.type === "turn_aborted") return [{ busy: false }];
-  if (p.type === "token_count" && p.info?.last_token_usage) {
-    const last = p.info.last_token_usage, cached = n(last.cached_input_tokens);
-    return [{ key: String(p.info.total_token_usage?.total_tokens ?? entry.timestamp), at: timeOf(entry.timestamp), fresh: Math.max(0, n(last.input_tokens) - cached), reread: cached, out: n(last.output_tokens) }];
+  if (p.type === "error") {
+    const what = p.codex_error_info != null ? JSON.stringify(p.codex_error_info) : String(p.message ?? "");
+    return [{ stopped: stop(CODEX_LIMIT.test(what) ? "limit" : CODEX_LINE.test(what) ? "lost the line" : "error", timeOf(entry.timestamp)) }];
+  }
+  if (p.type === "token_count") {
+    const facts = [];
+    if (p.info?.last_token_usage) {
+      const last = p.info.last_token_usage, cached = n(last.cached_input_tokens);
+      facts.push({ key: String(p.info.total_token_usage?.total_tokens ?? entry.timestamp), at: timeOf(entry.timestamp), fresh: Math.max(0, n(last.input_tokens) - cached), reread: cached, out: n(last.output_tokens) });
+    }
+    const limit = limitOf(p.rate_limits);
+    if (limit) facts.push({ stopped: stop("limit", timeOf(entry.timestamp), limit.resets) });
+    return facts;
   }
   return [];
 }

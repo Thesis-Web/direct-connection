@@ -32,6 +32,7 @@ h2 { font-size: 19px; margin: 0; overflow-wrap: anywhere; }
 .light { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #48545c; flex: none; }
 .on .light { background: var(--ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 22%, transparent), 0 0 12px var(--ink); animation: beat 1.8s ease-in-out infinite; }
 .ask .light { background: var(--warn); box-shadow: 0 0 12px var(--warn); }
+.stopped .light { background: var(--bad); box-shadow: 0 0 10px var(--bad); }
 .light.good { background: #5fba7d; } .light.off { background: var(--bad); }
 @keyframes beat { 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
@@ -82,8 +83,10 @@ const post = async (path, body) => {
 };
 const things = new Map();
 const of = (p) => [...things].filter(([k]) => k.startsWith(p)).map(([, v]) => v);
-const word = (w) => !w ? 'ended' : w.status === 'busy' || w.status === 'shell' ? 'working' : w.status === 'idle' || !w.status ? 'idle' : 'needs you';
-const cls = (w) => ({ working: 'on', 'needs you': 'ask' })[word(w)] ?? '';
+const word = (w) => !w ? 'ended' : w.status === 'busy' || w.status === 'shell' ? 'working' : w.status === 'idle' || !w.status ? (w.stopped ? 'stopped' : 'idle') : 'needs you';
+const cls = (w) => ({ working: 'on', 'needs you': 'ask', stopped: 'stopped' })[word(w)] ?? '';
+// Why a worker stopped, in a word, and when its limit resets.
+const stopped = (w) => 'stopped: ' + w.stopped.why + (w.stopped.resets ? ' · the limit resets at ' + new Date(w.stopped.resets).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
 const [, view, raw = ''] = location.pathname.split('/');
 const arg = decodeURIComponent(raw);
 let paint = () => {}, screen = () => {};
@@ -217,7 +220,7 @@ if (view === 'w') {
   paint = () => {
     const w = things.get('worker:' + arg);
     $('header').className = (w?.role ?? '') + ' ' + cls(w);
-    $('#state').textContent = w ? word(w) + (w.act && word(w) === 'working' ? ' · ' + w.act.slice(0, 70) : '') : 'ended';
+    $('#state').textContent = w ? (word(w) === 'stopped' ? stopped(w) : word(w)) + (w.act && word(w) === 'working' ? ' · ' + w.act.slice(0, 70) : '') : 'ended';
     if (w && kind !== w.kind) {
       kind = w.kind;
       pre.className = kind;
@@ -269,7 +272,7 @@ if (view === 'w') {
   paint = () => {
     const site = things.get('site'), by = Object.entries(things.get('tokens')?.by ?? {}).sort(([, a], [, b]) => b.fresh + b.out - a.fresh - a.out);
     $('#state').textContent = site?.on ? 'connected to ' + site.account : 'not connected to the site';
-    main.replaceChildren(el('h1', {}, 'Workers'), ...of('worker:').map((w) => el('div', { class: 'row ' + w.role + ' ' + cls(w) }, el('span', { class: 'light' }), el('span', {}, el('a', { href: '/w/' + encodeURIComponent(w.worker) }, w.worker), ' ', word(w) === 'working' ? w.act : w.task ? 'last: ' + w.task : ''), el('small', {}, word(w)))),
+    main.replaceChildren(el('h1', {}, 'Workers'), ...of('worker:').map((w) => el('div', { class: 'row ' + w.role + ' ' + cls(w) }, el('span', { class: 'light' }), el('span', {}, el('a', { href: '/w/' + encodeURIComponent(w.worker) }, w.worker), ' ', word(w) === 'working' ? w.act : w.task ? 'last: ' + w.task : ''), el('small', {}, word(w) === 'stopped' ? stopped(w) : word(w)))),
       ...(things.get('seats') ?? []).filter(({ seat }) => !things.has('worker:' + seat)).map(({ seat, role }) => el('div', { class: 'row ' + role }, el('span', { class: 'light' }), el('span', {}, seat, ' ', el('small', {}, 'not running')), el('button', { type: 'button', class: 'tiny' + (seat === wantStart ? ' accent' : ''), 'data-seat': seat, onclick: () => begin(seat) }, 'Start'))),
       el('h1', {}, 'Logs'), ...[...things].filter(([k]) => k.startsWith('signal:')).map(([k, s]) => el('div', { class: 'row' }, el('a', { href: '/log/' + k.slice(7) }, s.label), el('span', {}, String(s.n)), s.fresh ? el('small', { class: 'warn' }, s.fresh + ' new') : null)),
       el('h1', {}, 'Tokens'), el('table', {}, el('tr', {}, ...['Worker', 'New in', 'Out', 'Total', 'Re-read'].map((t) => el('th', {}, t))), ...by.map(([n, t]) => el('tr', { class: t.role }, ...[n, num(t.fresh), num(t.out), num(t.fresh + t.out), num(t.reread)].map((c) => el('td', {}, c))))));

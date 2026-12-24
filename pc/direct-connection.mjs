@@ -23,7 +23,7 @@ import { createServer } from "node:http";
 import { clear, clearOther, start } from "./seat.mjs";
 import { codeOf, unpack, versionOf } from "./version.mjs";
 import { createHash } from "node:crypto";
-import { cliOfProcess, clisOf, readLine, readWhole, sumOf } from "./clis.mjs";
+import { cliOfProcess, clisOf, readLine, readWhole, stoppedOf, sumOf } from "./clis.mjs";
 
 // --unit prints a systemd user unit that starts this with the PC (see the
 // README), with the paths of this node and this file, and the PATH of the shell
@@ -147,6 +147,9 @@ function readEntry(log, line, live) {
         if (said.trim() === "" || said.startsWith("<"))
             return;
         const file = /\/([\w.-]+)\.md\b/.exec(said);
+        // A prompt typed after a stop ends it ("continue", by hand or by the PC).
+        if (!entry.isSidechain)
+            live.stopped = null;
         live.task = file ? file[1] : short(said.replace(/\s+/g, " "));
         live.steps = 0;
         live.since = entry.timestamp ?? "";
@@ -154,6 +157,16 @@ function readEntry(log, line, live) {
     }
     if (entry.type !== "assistant")
         return;
+    // Stopped by a limit, a lost line or an error, by the entry Claude Code writes when it gives up; an answer ends it.
+    if (live && !entry.isSidechain) {
+        const stop = stoppedOf(entry);
+        if (stop)
+            live.stopped = stop;
+        else if (message.model !== "<synthetic>" && message.usage) {
+            live.stopped = null;
+            live.answered = Math.max(live.answered ?? 0, at || 0);
+        }
+    }
     const { id, usage, content, model } = message;
     if (id && usage && model !== "<synthetic>") {
         const now = [
@@ -266,6 +279,9 @@ function putSeat(one) {
         since: one.since,
         cli: "claude",
         last: one.last ?? 0,
+        stopped: one.stopped ?? null,
+        answered: one.answered ?? 0,
+        pid: one.pid,
     });
 }
 function putTokens() {
@@ -361,6 +377,9 @@ async function readSessions() {
                     window: 0,
                     since: "",
                     last: 0,
+                    stopped: null,
+                    answered: 0,
+                    pid: one.pid,
                 };
                 seats.set(seat, seen);
                 // Its log is read again from the start, now as the log of a live seat.
@@ -510,9 +529,13 @@ function feedLog(cli, path, live) {
     otherLogs.set(path, log);
     const take = (facts) => {
         for (const fact of facts) {
+            if (fact.key !== undefined && live && !log.events.has(fact.key)) live.answered = Math.max(live.answered ?? 0, fact.at || 0);
             if (fact.key !== undefined) log.events.set(fact.key, fact);
             if (!live) continue;
             if (fact.busy !== undefined) live.busy = fact.busy;
+            // Stopped by a limit, a lost line or an error; a new turn ends it.
+            if (fact.stopped !== undefined) live.stopped = fact.stopped;
+            if (fact.busy === true) live.stopped = null;
             if (fact.model) live.model = fact.model;
             if (Number.isFinite(fact.at) && fact.at > (live.last ?? 0)) live.last = fact.at;
         }
@@ -564,7 +587,7 @@ async function readOthers() {
                 try {
                     cwd = readlinkSync(`/proc/${pid}/cwd`);
                 } catch {}
-                live = { pid, cwd, log: null, busy: null, model: "", last: 0 };
+                live = { pid, cwd, log: null, busy: null, model: "", last: 0, stopped: null, answered: 0 };
                 others.set(seat, live);
             }
             if (clis[cli]?.read) {
@@ -577,7 +600,7 @@ async function readOthers() {
             }
             const moving = Date.now() - pane.moved < SCREEN_MOVES;
             const busy = live.busy ?? moving;
-            set(`worker:${seat}`, { worker: seat, role, kind: "tmux", status: busy ? "busy" : "idle", model: live.model, act: "", task: "", id: "", steps: 0, window: 0, since: "", cli, last: Math.max(live.last ?? 0, pane.moved) });
+            set(`worker:${seat}`, { worker: seat, role, kind: "tmux", status: busy ? "busy" : "idle", model: live.model, act: "", task: "", id: "", steps: 0, window: 0, since: "", cli, last: Math.max(live.last ?? 0, pane.moved), stopped: live.stopped, answered: live.answered, pid });
         }
         putTokens();
     } finally {
@@ -938,6 +961,8 @@ let key = kept("key.json", null);
 let sent = "", due = null, lastTick = 0;
 const isOn = ({ status }) => status === "busy" || status === "shell";
 const isAsking = ({ status }) => !["busy", "idle", "shell", ""].includes(status);
+// Stopped by a limit, a lost line or an error, and not working again since.
+const isStopped = (one) => !!one.stopped && !isOn(one) && !isAsking(one);
 const of = (prefix) => [...things].filter(([name]) => name.startsWith(prefix)).map(([, value]) => value);
 function tick() {
   const workers = of("worker:").sort((a, b) => a.worker.localeCompare(b.worker));
@@ -955,10 +980,12 @@ function tick() {
     port,
     workers: workers.map((one) => ({
       worker: one.worker, role: one.role, kind: one.kind, id: one.id, step: one.steps, window: one.window,
-      state: isAsking(one) ? "ask" : isOn(one) ? "on" : "idle",
+      state: isAsking(one) ? "ask" : isOn(one) ? "on" : isStopped(one) ? "stopped" : "idle",
       // Its CLI, and how long nothing has moved in its log, by the minute (so the tick does not change each second).
       cli: one.cli ?? "claude",
       quiet: one.last ? 60 * Math.floor(Math.max(0, Date.now() - one.last) / 60_000) : null,
+      // Why it stopped, in a word ("limit", "lost the line", "error"; never the text), and when the PC starts it again.
+      ...(isStopped(one) ? { why: one.stopped.why, again: null } : {}),
     })),
     working: at ? [at.id, at.worker] : null,
     tokens, reread,
