@@ -382,8 +382,9 @@ async function readSessions() {
                     pid: one.pid,
                 };
                 seats.set(seat, seen);
-                // Its log is read again from the start, now as the log of a live seat.
-                for (const path of logs.keys()) {
+                // Its log is read again from the start, now as the log of a live seat. Over a copy of the keys: a log
+                // read again goes to the end of the map, and a walk of the map itself would meet it again for ever.
+                for (const path of [...logs.keys()]) {
                     if (basename(path, ".jsonl") === one.sessionId) {
                         logs.delete(path);
                         readLog(path);
