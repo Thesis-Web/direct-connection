@@ -149,3 +149,35 @@ test("auto restart: continue when the limit resets, and after a lost line; never
   await last((one) => worker(one, "ra")?.state === "idle", "it goes on");
   assert.deepEqual(said("ra"), ["limit", "offline", "refused", "limit-past", "continue"]);
 });
+
+// Stop: a worker's CLI is ended from its window on the PC (BOT WORDS: Esc ends its turn, then its process is ended; the
+// user presses it there). Start opens it again.
+test("Stop ends a worker's CLI, Claude Code or another; Start opens it again; a seat not of this build is refused", async (t) => {
+  const seats = [{ seat: "st", role: "builder" }, { seat: "sx", role: "judge", cli: "codex" }];
+  const { last, at } = await pcWith(t, { start: [process.execPath, fake, "--name", "{seat}"], seats }, [["st", process.execPath, fake, "--name", "st"], ["sx", process.execPath, join(root, "tests", "cli", "codex.mjs")]]);
+  const post = (path, body, origin = at) => call(`${at}/api/${path}`, { method: "POST", body, headers: { origin } });
+  const lives = (seat) => {
+    try {
+      tmux("has-session", "-t", `=${seat}`);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  await last((one) => worker(one, "st") && worker(one, "sx"), "both workers show");
+  assert.equal((await post("stop", { worker: "st" }, "https://exnulla.com")).status, 403);
+  const stranger = await post("stop", { worker: "other" });
+  assert.equal(stranger.status, 409);
+  assert.match(stranger.json.error, /not a seat of this build/);
+  const got = await post("stop", { worker: "st" });
+  assert.equal(got.status, 200, got.text);
+  await last((one) => !worker(one, "st"), "Claude Code is stopped");
+  assert.equal(lives("st"), false, "its window ended with it");
+  assert.equal((await post("stop", { worker: "sx" })).status, 200);
+  await last((one) => !worker(one, "sx"), "Codex is stopped");
+  const again = await post("stop", { worker: "st" });
+  assert.equal(again.status, 409);
+  assert.match(again.json.error, /not running/);
+  assert.equal((await post("start", { worker: "st" })).status, 200);
+  await last((one) => worker(one, "st"), "Start opens it again");
+});
