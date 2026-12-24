@@ -25,6 +25,7 @@ import { codeOf, unpack, versionOf } from "./version.mjs";
 import { createHash } from "node:crypto";
 import { cliOfProcess, clisOf, readLine, readWhole, stoppedOf, sumOf } from "./clis.mjs";
 import { askLimits, createWatch, readProcs } from "./watch.mjs";
+import { keepLedger, ledgerRows } from "./ledger.mjs";
 
 // --unit prints a systemd user unit that starts this with the PC (see the
 // README), with the paths of this node and this file, and the PATH of the shell
@@ -1069,13 +1070,18 @@ setInterval(tickSoon, 25_000);
 // with the Claude login of this PC, unless the config says "limits": false.
 const watcher = createWatch({ home: homedir(), named: (sid) => [...seats.values()].find((one) => one.session === sid)?.seat ?? "" });
 const limitsNow = { rows: [], at: 0, note: config.limits === false ? "turned off in the config of this PC" : "not read yet", hist: [] };
-let watchSteps = 0;
+let watchSteps = 0, ledgerSlot = Math.floor(Date.now() / 300_000);
 function watchStep() {
     const now = Date.now();
     if (watchSteps++ % 3 === 0) watcher.scan(now);
     watcher.read();
     const snap = watcher.snap(now, readProcs(homedir()));
     set("watch", { ...snap, limits: { rows: limitsNow.rows.filter((x) => !x.reset || x.reset > now / 1000), at: limitsNow.at, note: limitsNow.note } });
+    // The ledger of the one-click docs (pc/ledger.mjs): once each 5 minutes, a row for each session that moved. On the PC only.
+    if (Math.floor(now / 300_000) !== ledgerSlot) {
+      ledgerSlot = Math.floor(now / 300_000);
+      try { keepLedger(home, ledgerRows(snap, of("worker:"))); } catch (error) { console.log("The ledger was not kept: " + error.message); }
+    }
     if (config.limits !== false) void askLimits(limitsNow, homedir(), now / 1000);
 }
 

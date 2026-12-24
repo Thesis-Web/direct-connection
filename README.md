@@ -22,6 +22,12 @@ For the limits of your account it reads the Claude login on the PC every 5
 minutes and sends it to Anthropic only (`api.anthropic.com`), never to the
 site; `"limits": false` in the config turns that off.
 
+The ledger (`pc/ledger.mjs`, for the Helm's one-click docs) is kept on the PC
+only: every 5 minutes, for each session that moved, asks you or has stalled,
+one row of numbers and names (when, who, its CLI, the spec line its worker was
+on, its calls, re-read, newly cached, fresh, out, its state and why), in
+`<home>/ledger/<day>.jsonl`. No text of a session is in it.
+
 Screens, prompts and log texts never reach the site. The site tells a PC one
 thing, in the answer to its tick: the version to renew to. Verdicts and
 handlers are read by the page from Arch; they are not held here.
