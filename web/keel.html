@@ -294,9 +294,14 @@ function leave(text) {
   $('#login').hidden = false;
   $('#loginError').textContent = text || '';
 }
+// One sign-out for the whole site (owner 12-24): Keel, this page's cookie, Arch; the other open pages are told and leave.
+const told = new BroadcastChannel('exnulla');
+told.onmessage = (e) => { if (e.data === 'out' && token) leave(''); };
 async function signOut() {
   await send('/keel/api/logout', {}).catch(() => {});
   await send('/direct/out', {}).catch(() => {});
+  await send('/api/logout', {}).catch(() => {});
+  told.postMessage('out');
   $('#dlg').close();
   leave('');
 }
@@ -871,7 +876,7 @@ function menuBox() {
       act('Arch', '4', openArch), act('Git', '5', openGit), mem.get('helmTab', true) !== false ? el('button', { type: 'button', onclick: toggleHelm }, 'Helm') : null),
     el('h3', {}, 'Shortcuts'), el('p', {}, 'Each one is also printed on its button. Single keys work when you are not typing in a box; Esc leaves a box.'),
     el('div', { class: 'keys' }, ...KEYS.map(([k, what]) => el('div', {}, el('kbd', {}, k), ' ' + what))),
-    el('div', { class: 'row' }, 'Signed in as ' + account, act('Sign out', 'Q', signOut)));
+    el('div', { class: 'row' }, 'Signed in as ' + account, keyed('A', el('a', { class: 'btn', href: '/account/' }, 'Account')), act('Sign out', 'Q', signOut)));
 }
 // The settings of the build stack are Keel's own page, opened here with the sign-in there is.
 function fullBox() {

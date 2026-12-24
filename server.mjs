@@ -144,9 +144,13 @@ const routes = {
     }
     return own;
   },
-  "POST /direct/out": ({ req, res }) => {
-    sessions.delete(cookieOf(req));
+  // One sign-out for the whole site (owner 12-24): any page asks this; Keel is told to forget the token as well.
+  "POST /direct/out": async ({ req, res }) => {
+    const id = cookieOf(req);
+    const own = sessions.get(id);
+    sessions.delete(id);
     setCookie(req, res, "");
+    if (own) await fetch(`${keel}/keel/api/logout`, { method: "POST", headers: { authorization: `Bearer ${own.token}`, "content-type": "application/json" }, body: "{}" }).catch(() => {});
     return {};
   },
   // The page: the tick, as soon as it differs from the one the page has.
