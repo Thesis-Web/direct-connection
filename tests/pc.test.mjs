@@ -95,13 +95,16 @@ test("the tick holds lights and counts, and no text of a log, a screen or a prom
   await call(`${at}/api/pair`, { method: "POST", body: { code: "c1" }, headers: own });
   const [first] = await ticks();
   assert.equal(first.key, "Bearer the-key-of-this-pc");
-  assert.deepEqual(Object.keys(first.body).sort(), ["build", "git", "port", "reread", "signals", "stack", "tokens", "version", "workers", "working"]);
+  // Mended 12-23 for the Helm (owner: tokens per worker, today and in all, of any LLM's CLI): still counts only, now also
+  // of each worker ("spent") and the date they are counted from ("since"); each worker names its CLI and how long it has
+  // been quiet.
+  assert.deepEqual(Object.keys(first.body).sort(), ["build", "git", "port", "reread", "signals", "since", "spent", "stack", "tokens", "version", "workers", "working"]);
   assert.equal(first.body.build, "Try");
   assert.equal(first.body.version, versionOf(codeOf(join(import.meta.dirname, "..", "pc"))));
   assert.deepEqual(first.body.signals.friction, [2, 0]);
   assert.ok(!JSON.stringify(first.body).includes("SECRET-TEXT"));
   for (const worker of first.body.workers) {
-    assert.deepEqual(Object.keys(worker).sort(), ["id", "kind", "role", "state", "step", "window", "worker"]);
+    assert.deepEqual(Object.keys(worker).sort(), ["cli", "id", "kind", "quiet", "role", "state", "step", "window", "worker"]);
   }
 });
 
