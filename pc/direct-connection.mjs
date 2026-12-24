@@ -656,8 +656,10 @@ async function sendScreen(worker) {
       if (open === worker) res.write(`event: screen\ndata: ${JSON.stringify(now)}\n\n`);
     }
 }
+// A worker in a tmux window: a seat of Claude Code, or a seat of another CLI.
+const inWindow = (worker) => seats.has(worker) || others.has(worker);
 function watchWorker(worker) {
-    if (!seats.has(worker) && !headless.has(worker))
+    if (!inWindow(worker) && !headless.has(worker))
         return;
     const had = watching.get(worker);
     if (had) {
@@ -666,7 +668,7 @@ function watchWorker(worker) {
         return;
     }
     let control = null;
-    if (seats.has(worker)) {
+    if (inWindow(worker)) {
         // A client of tmux in control mode: it reads, takes no size and no keys.
         control = spawn("tmux", [
             "-C",
@@ -718,7 +720,7 @@ async function type(worker, text, key, ask) {
             open.socket.write(`${JSON.stringify({ say: text, ask })}\n`);
         });
     }
-    if (!seats.has(worker))
+    if (!inWindow(worker))
         return { error: `No living worker named ${worker}.` };
     const to = `=${worker}:`;
     if (typeof key === "string") {
@@ -1090,7 +1092,7 @@ const posts = {
   },
   earlier: async ({ worker }) => {
     if (headless.has(worker)) return { lines: headless.get(worker).lines };
-    if (!seats.has(worker)) throw new Error(`No living worker named ${worker}.`);
+    if (!inWindow(worker)) throw new Error(`No living worker named ${worker}.`);
     const out = await tmux("capture-pane", "-p", "-e", "-S", "-1500", "-E", "-1", "-t", `=${worker}:`);
     return { lines: out.replace(/\n+$/, "").split("\n") };
   },
