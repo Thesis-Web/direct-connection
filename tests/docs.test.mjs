@@ -7,7 +7,7 @@
 // with only a time belongs to the run whose time holds it. Nothing of it goes to the site.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { contraOf, foldLedger, linesIn, logsOf, parseSheet, readRepo, runAt, runsOf } from "../pc/docs.mjs";
@@ -250,4 +250,33 @@ test("the docs window: a run or a line is one click to it in every log, kept in 
   for (const key of ["/", "R", "Esc", "U"]) assert.match(html, new RegExp(`data-key="${key.replace("/", "\\/")}"`));
   // Rows are put as text, never as HTML: a log may hold anything.
   assert.doesNotMatch(html, /innerHTML/);
+});
+
+// e4, the PC's end: the Helm's part Docs reads Keel's turns and flags with the one sign-in and hands them to the docs
+// window of this PC (as a handler is handed), which keeps them here; the live turns stand over the committed ones.
+test("Keel's turns and flags handed by the site of this PC are kept on the PC and read into the logs", async (t) => {
+  const home = folder();
+  const port = await freePort();
+  writeFileSync(join(home, "config.json"), JSON.stringify({ site: "http://127.0.0.1:9", port, build: "Try", repo: repo() }));
+  await run(t, "pc/direct-connection.mjs", [], { DIRECT_HOME: home, HOME: home, XDG_RUNTIME_DIR: home }, port);
+  const at = `http://localhost:${port}`;
+  const handed = { turns: [parseSheet(turn3, 3), { ...parseSheet(turn2, 2), block: "E1.8" }], said };
+  assert.equal((await call(`${at}/api/docshanded`, { method: "POST", body: handed, headers: { origin: "https://exnulla.com" } })).status, 403);
+  assert.equal((await call(`${at}/api/docshanded`, { method: "POST", body: { turns: "no" }, headers: { origin: at } })).status, 409);
+  assert.equal((await call(`${at}/api/docshanded`, { method: "POST", body: { turns: [{ turn: 1, block: "x", tasks: [{ role: "orch", task: "t", ticked: "not a time", by: null }] }] }, headers: { origin: at } })).status, 409);
+  assert.equal((await call(`${at}/api/docshanded`, { method: "POST", body: handed, headers: { origin: at } })).status, 200);
+  assert.equal(statSync(join(home, "docs-handed.json")).mode & 0o777, 0o600);
+  const got = await call(`${at}/api/docs`, { method: "POST", body: {}, headers: { origin: at } });
+  assert.deepEqual(got.json.runs.map((r) => [r.id, r.block]), [["T1", "E1.7"], ["T2", "E1.8"], ["T3", "E1.7"]]);
+  assert.deepEqual(got.json.logs.find((l) => l.key === "drift").rows.map((r) => r.who), ["observer-3"]);
+  assert.equal(got.json.site, "http://127.0.0.1:9");
+});
+
+test("the docs window takes what the site of its PC hands, answers it, and makes a pack when the address asks (#pack=T12)", () => {
+  const html = readFileSync(join(import.meta.dirname, "..", "pc", "docs.html"), "utf8");
+  assert.match(html, /addEventListener\('message'/);
+  assert.match(html, /e\.origin !== docs\?\.site/);
+  assert.match(html, /postMessage\(\{ dc: 'got' \}, e\.origin\)/);
+  assert.match(html, /post\('docshanded'/);
+  assert.match(html, /get\('pack'\)/);
 });
