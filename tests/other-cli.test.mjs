@@ -107,3 +107,38 @@ test("a seat of Codex is started by its own command, and cleared with /new and h
   assert.equal(got.status, 200, got.text);
   await until(() => screen().includes("› /new") && screen().includes(`› Read the file ${join(home, "HANDLER-TRY.md")} whole and do what it says.`), "it typed /new and the handler line");
 });
+
+// The window on the PC of a seat of another CLI: its screen, a prompt, a key and what came earlier, as for Claude Code.
+test("the window of a seat of Codex shows its screen and takes a prompt and a key", async (t) => {
+  const port = await freePort();
+  const dir = folder();
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ site: "http://127.0.0.1:9", port, type: true, seats: [{ seat: "cw", role: "builder", cli: "codex" }] }));
+  tmux("new-session", "-d", "-s", "cw", "-c", home, "-x", "100", "-y", "30", process.execPath, join(root, "tests", "cli", "codex.mjs"));
+  await run(t, "pc/direct-connection.mjs", [], { ...env, DIRECT_HOME: dir }, port);
+  const at = `http://localhost:${port}`;
+  const post = (path, body) => call(`${at}/api/${path}`, { method: "POST", body, headers: { origin: at } });
+  await wait(2000);
+  const stop = new AbortController();
+  const stream = await fetch(`${at}/api/stream?worker=cw`, { signal: stop.signal });
+  const reader = stream.body.getReader();
+  let seen = "";
+  // Each read is bounded: a window that sends nothing fails here, it never hangs the run.
+  for (const end = Date.now() + 5000; !seen.includes("event: screen") || !seen.includes("SECRET-SCREEN-OF-CODEX"); ) {
+    const left = end - Date.now();
+    const got = left > 0 ? await Promise.race([reader.read(), wait(left).then(() => null)]) : null;
+    if (!got || got.done) {
+      stop.abort();
+      assert.fail(`no screen in its window: ${seen.slice(-300)}`);
+    }
+    seen += new TextDecoder().decode(got.value);
+  }
+  stop.abort();
+  const typed = await post("type", { worker: "cw", text: "hello there" });
+  assert.equal(typed.status, 200, typed.text);
+  for (let i = 0; i < 50 && !tmux("capture-pane", "-p", "-t", "=cw:").includes("› hello there"); i += 1) await wait(100);
+  assert.match(tmux("capture-pane", "-p", "-t", "=cw:"), /› hello there/);
+  assert.equal((await post("type", { worker: "cw", key: "Enter" })).status, 200);
+  const earlier = await post("earlier", { worker: "cw" });
+  assert.equal(earlier.status, 200, earlier.text);
+  assert.ok(earlier.json.lines.some((line) => line.includes("SECRET-SCREEN-OF-CODEX")));
+});
