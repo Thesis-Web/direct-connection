@@ -280,7 +280,7 @@ function enter() {
   $('#main').hidden = false;
   draw();
   void readLayout();
-  void readArch();
+  void readArch().then(openAsked);
   void ticks();
 }
 // The layout (owner 12-23: "storing the setup on the parents direct connection"): kept on the site for the account, so
@@ -690,6 +690,18 @@ function toggleHelm() {
   frame.focus();
   frame.contentWindow?.focus();
 }
+// The Helm's Setups (12-24) open a box of this page by the address, #open=setup|projects|settings|connect: once the stacks
+// are read after the sign-in, and when only the address changes (the Helm was shown over this page). The Helm goes down.
+const OPEN = { setup: () => fullBox(), projects: () => projectBox(), settings: () => settingsBox(), connect: () => connectBox() };
+function openAsked() {
+  const q = new URLSearchParams(location.hash.slice(1)), what = q.get('open');
+  if (!what || $('#main').hidden) return;
+  q.delete('open');
+  history.replaceState(null, '', location.pathname + location.search + (q.toString() ? '#' + q : ''));
+  helmDown();
+  OPEN[what]?.();
+}
+addEventListener('hashchange', openAsked);
 function helmDown() {
   const panel = $('#helm');
   if (!panel.classList.contains('up')) return;
