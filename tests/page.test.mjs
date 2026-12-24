@@ -11,7 +11,7 @@ const local = readFileSync(join(root, "pc/window.html"), "utf8");
 const script = page.slice(page.indexOf("<script>"));
 
 test("the page is light: one file, under 60 kB, nothing fetched from elsewhere", () => {
-  assert.ok(Buffer.byteLength(page) < 60_000);
+  assert.ok(Buffer.byteLength(page) < 70_000); // 12-23 23:4x: was 60 kB; the panels now edit a handler part by part (his words), still one file
   assert.doesNotMatch(page, /<script[^>]+src=|<link[^>]+href=|@import|https?:\/\/(?!localhost|github\.com)/);
 });
 
@@ -308,6 +308,32 @@ test("Keel's Logins and levels is a box of this page built as Arch's, serving Ke
   assert.ok((logins.match(/field\('/g) ?? []).length >= 6, "every space of the two forms is explained");
   assert.doesNotMatch(logins, /mem\.set|localStorage|console\./, "the password of an agent goes to Keel once and is not kept here");
   assert.match(page, /\.result \{[^}]*border: 1px solid/, "a card a login, as in Arch's box");
+});
+
+// OWNER WORDS 12-23 23:11: "the keel panels... I should be able to edit just like arch? no/yes? line by line I should be
+// able to edit handles"; 23:27: "the ask was to update the reader to an editor for the handlers.. not move the handlers
+// off keel"; 23:3x: "we can already edit and build new handlers in keel, I am just asking for the ability to do it like
+// arch in the page line by line"; and his rule: "workers cannot edit thier own handlers. only humans or orch can edit
+// them. workers don't have the permission under their sign in". So: each part of a handler in a panel (B1, B2 ...) is
+// edited in its place, as a line is in Arch, and saved where the handler is kept already (Arch's own call, which
+// refuses a level that may not change handlers). What is edited is the handler as written, never the filled copy.
+test("a panel edits its handler part by part, in place, and saves it where it is kept: only for a sign-in that may change handlers", () => {
+  assert.match(script, /canEdit = !!got\.can/, "Arch says whether this sign-in may change handlers");
+  const edit = script.slice(script.indexOf("// ---- A panel edits its handler"), script.indexOf("function mark(pane, i)"));
+  assert.ok(edit.length > 0, "the editor");
+  assert.match(edit, /send\('\/api\/handlersave', \{ stack: archStack\.id, rev: handRev, key: pane\.role, text: /, "saved by Arch's own call, with the revision read");
+  assert.match(edit, /\.text\b/, "the handler as written is edited");
+  assert.doesNotMatch(edit, /\.filled/, "never the filled copy: its <places> would be lost");
+  assert.match(edit, /el\('textarea'/);
+  assert.match(edit, /e\.key === 'Escape'/, "Esc leaves without saving");
+  assert.match(edit, /\(e\.ctrlKey \|\| e\.metaKey\) && e\.key === 'Enter'/, "Ctrl Enter saves");
+  assert.match(edit, /toast\(error\.message\)/, "what Arch refuses is said");
+  const fill = script.slice(script.indexOf("function fill(pane)"), script.indexOf("// ---- A panel edits its handler"));
+  assert.match(fill, /canEdit \? el\('button', \{ type: 'button', class: 'tiny', 'data-key': 'E'/, "Edit is on the part, with its key, only when the sign-in may");
+  assert.match(script, /if \(pane\.editing\) return;/, "a panel being edited is not drawn over by the next reading");
+  const handler = script.slice(script.indexOf("addEventListener('keydown'"));
+  assert.match(handler, /e: \(\) => editPart\(/, "E edits the marked part");
+  assert.ok(script.includes("['E', 'Edit the marked part of the handler"), "the key is in the Menu's list");
 });
 
 // His 22:2x words: "connect this pc is everywhere... good.... but it doesn't know it's already connected bad".
