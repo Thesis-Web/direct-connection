@@ -80,6 +80,7 @@ test("a worker of Codex and one of Ollama: each its CLI, its light, its tokens o
 test("a seat of Codex is started by its own command, and cleared with /new and handed the handler line when idle", async (t) => {
   const port = await freePort();
   const dir = folder();
+  writeFileSync(join(home, "HANDLER-TRY.md"), "# a handler\n");
   writeFileSync(join(dir, "config.json"), JSON.stringify({ site: "http://127.0.0.1:9", port, type: true,
     seats: [{ seat: "cy", role: "builder", cli: "codex" }], clis: { codex: { start: [process.execPath, join(root, "tests", "cli", "codex.mjs")] } } }));
   await run(t, "pc/direct-connection.mjs", [], { ...env, DIRECT_HOME: dir }, port);
