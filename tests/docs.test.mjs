@@ -280,3 +280,35 @@ test("the docs window takes what the site of its PC hands, answers it, and makes
   assert.match(html, /post\('docshanded'/);
   assert.match(html, /get\('pack'\)/);
 });
+
+// BOT WORDS (JOB-HELM.md (e), slice e5): Arch build 57 keeps an access log for each stack, a row {at, who, kind, level,
+// what, lines} for every call a login makes on it, read by the owner and the levels that read the history (verb "access").
+// The PC reads it with its own reader login; each row is keyed on the run of its time and the lines it named, and a run's
+// Audit pack carries the rows of its time and of its lines.
+test("the Access log is Arch's access log of the stack: each row keyed on the run of its time and the lines it named", async () => {
+  const { packOf } = await import("../pc/pack.mjs");
+  const access = [
+    { at: "2027-01-15T07:30:00.000Z", who: "owner", kind: "person", level: "owner", what: "state", lines: [] },
+    { at: "2027-01-15T08:20:00.000Z", who: "judge-12", kind: "llm", level: "judge", what: "verdict", lines: ["E1.7"] },
+  ];
+  const docs = logsOf({ ...src, arch: { ...arch, access } }, NOW);
+  const log = docs.logs.find((l) => l.key === "access");
+  assert.deepEqual(log.rows.map((r) => [r.run, r.lines, r.at, r.who, r.what]), [
+    [null, [], "2027-01-15T07:30:00.000Z", "owner", "state · owner"],
+    ["T1", ["E1.7"], "2027-01-15T08:20:00.000Z", "judge-12", "verdict · judge · an agent"],
+  ]);
+  assert.match(log.from, /Arch · Keel/);
+  const pack = packOf(docs, "T1", [], NOW);
+  assert.deepEqual(pack.parts.access.rows.map((r) => r.who), ["judge-12"]);
+  assert.equal(pack.parts.access.none, "");
+  // A login that may not read it, or an Arch older than build 57: none, and it says why.
+  const none = logsOf({ ...src, arch: { ...arch, access: null } }, NOW).logs.find((l) => l.key === "access");
+  assert.equal(none.rows.length, 0);
+  assert.match(none.none, /owner and the levels that read the history/);
+  assert.match(none.none, /Arch build 57/);
+});
+
+test("the PC reads Arch's access log of its stack with its own reader login", () => {
+  const pc = readFileSync(join(import.meta.dirname, "../pc/direct-connection.mjs"), "utf8");
+  assert.match(pc, /archPost\("access", \{ stack: archIn\.id \}\)/);
+});
