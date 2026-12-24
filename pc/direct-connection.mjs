@@ -129,6 +129,12 @@ function readEntry(log, line, live) {
     const message = entry.message;
     if (!message)
         return;
+    const at = Date.parse(entry.timestamp ?? "");
+    if (at > log.last) {
+        log.last = at;
+        if (live)
+            live.last = at;
+    }
     if (entry.type === "user" && live && !entry.isMeta) {
         const said = typeof message.content === "string"
             ? message.content
@@ -158,6 +164,9 @@ function readEntry(log, line, live) {
         log.sum.fresh += now[0] - before[0];
         log.sum.reread += now[1] - before[1];
         log.sum.out += now[2] - before[2];
+        // By the day it was spent on, for the tokens of today (the Helm).
+        const day = dayOf(at);
+        log.days.set(day, (log.days.get(day) ?? 0) + now[0] - before[0] + now[2] - before[2]);
         if (live) {
             live.window = now[0] + now[1];
             live.model = model ?? live.model;
@@ -179,6 +188,11 @@ function readEntry(log, line, live) {
     }
 }
 const transcripts = join(homedir(), ".claude", "projects");
+// The day of a time on this PC, as the Helm counts "today": from the PC's own midnight.
+const dayOf = (ms) => {
+    const at = new Date(Number.isFinite(ms) ? ms : Date.now());
+    return `${at.getFullYear()}-${at.getMonth() + 1}-${at.getDate()}`;
+};
 const liveOf = (path) => {
     const session = basename(path, ".jsonl");
     return [...seats.values()].find((one) => one.session === session) ?? null;
@@ -194,6 +208,8 @@ function readLog(path) {
             seat: "",
             usage: new Map(),
             sum: { fresh: 0, reread: 0, out: 0 },
+            days: new Map(),
+            last: 0,
         };
         logs.set(path, log);
     }
@@ -246,6 +262,8 @@ function putSeat(one) {
         steps: one.steps,
         window: one.window,
         since: one.since,
+        cli: "claude",
+        last: one.last ?? 0,
     });
 }
 function putTokens() {
@@ -256,14 +274,17 @@ function putTokens() {
         const role = roleOf.get(name);
         if (!role)
             continue;
-        const own = (by[name] ??= { role, fresh: 0, reread: 0, out: 0 });
+        const own = (by[name] ??= { role, cli: "claude", fresh: 0, reread: 0, out: 0, today: 0 });
         own.fresh += sum.fresh;
         own.reread += sum.reread;
         own.out += sum.out;
+        own.today += log.days.get(dayOf(Date.now())) ?? 0;
     }
     for (const [name, { state }] of headless) {
         by[name] = {
             role: String(state.role),
+            cli: typeof state.cli === "string" ? state.cli : "claude",
+            today: Number.isFinite(state.today) ? state.today : null,
             fresh: Number(state.fresh),
             reread: Number(state.reread),
             out: Number(state.out),
@@ -326,6 +347,7 @@ async function readSessions() {
                     steps: 0,
                     window: 0,
                     since: "",
+                    last: 0,
                 };
                 seats.set(seat, seen);
                 // Its log is read again from the start, now as the log of a live seat.
@@ -769,9 +791,15 @@ function tick() {
     workers: workers.map((one) => ({
       worker: one.worker, role: one.role, kind: one.kind, id: one.id, step: one.steps, window: one.window,
       state: isAsking(one) ? "ask" : isOn(one) ? "on" : "idle",
+      // Its CLI, and how long nothing has moved in its log, by the minute (so the tick does not change each second).
+      cli: one.cli ?? "claude",
+      quiet: one.last ? 60 * Math.floor(Math.max(0, Date.now() - one.last) / 60_000) : null,
     })),
     working: at ? [at.id, at.worker] : null,
     tokens, reread,
+    // The tokens of each worker (new input and output), in all and today: [role, CLI, in all, today]. null: not logged.
+    since: config.since,
+    spent: Object.fromEntries(Object.entries(counted).map(([name, one]) => [name, [one.role, one.cli ?? "claude", one.fresh + one.out, one.today ?? null]])),
     signals: Object.fromEntries([...things].filter(([name]) => name.startsWith("signal:")).map(([name, { n, fresh }]) => [name.slice(7), [n, fresh]])),
     stack: stack ?? null,
     git: repo ? { web: repo.web, branch: repo.branch, ahead: repo.ahead } : null,
