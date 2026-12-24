@@ -13,6 +13,15 @@ user's PC stays on it.
   a box for a prompt, and the logs. To the site it sends the tick: which lights
   are on, on which line, and counts.
 
+The token watch (`pc/watch.mjs`, for the Helm) reads every Claude Code and
+Codex log of the last 5 hours on the PC, as the owner's own token watch does:
+each session's calls, re-read, newly cached, fresh input and written out, its
+state, the shells a session left running. It sends numbers and names only (a
+name you gave: a seat, `--name`, `/rename`; never a title made from a prompt).
+For the limits of your account it reads the Claude login on the PC every 5
+minutes and sends it to Anthropic only (`api.anthropic.com`), never to the
+site; `"limits": false` in the config turns that off.
+
 Screens, prompts and log texts never reach the site. The site tells a PC one
 thing, in the answer to its tick: the version to renew to. Verdicts and
 handlers are read by the page from Arch; they are not held here.
