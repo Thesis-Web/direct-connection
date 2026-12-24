@@ -25,6 +25,8 @@ nav { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 16px 0; }
 nav a { font-size: 12.5px; color: var(--dim); text-decoration: none; border: 1px solid var(--line); border-radius: 20px; padding: 2px 10px; }
 nav a:hover, nav a:focus-visible { color: var(--a); border-color: var(--a); }
 nav a.none { opacity: 0.5; }
+nav a.on { color: #0f2420; background: var(--a); border-color: var(--a); }
+nav a.on span { color: #0f2420; }
 nav a span { color: #eef2f3; margin-left: 5px; font-weight: 600; }
 main { flex: 1; min-height: 0; overflow: auto; padding: 4px 16px 30px; scrollbar-width: thin; }
 section { margin-top: 18px; }
@@ -38,6 +40,10 @@ td.when, td.who { white-space: nowrap; font: 12px/1.6 ui-monospace, Consolas, mo
 td.what { overflow-wrap: anywhere; width: 100%; }
 td button { font: 600 11.5px ui-monospace, Consolas, monospace; padding: 1px 6px; border-radius: 5px; margin: 0 4px 3px 0; color: var(--a); background: transparent; }
 td button.on { background: var(--a); color: #0f2420; }
+#say { margin: 0; padding: 9px 16px; background: #16242a; border-bottom: 1px solid var(--a); font-size: 14px; }
+#say.bad { background: #382921; border-color: #f6bd78; }
+h3 .tools { float: right; display: flex; gap: 6px; }
+@media print { * { background: #fff !important; color: #000 !important; } header, #nav, #filter, #say, .tools { display: none !important; } td button { border: 0; padding: 0; } }
 .empty { color: var(--dim); font-size: 13px; margin: 6px 0 0; }
 @media (max-width: 700px) { td.who, th.who { display: none; } input { width: 7em; } header { padding: 8px 10px; } main, nav, #filter { padding-left: 10px; padding-right: 10px; } }
 </style></head><body>
@@ -45,12 +51,13 @@ td button.on { background: var(--a); color: #0f2420; }
   <span class="brand"><b>D</b> Docs</span><small id="build"></small><span class="grow"></span>
   <label class="key">Run <select id="run" aria-label="Run" data-key="R"><option value="">All runs</option></select></label>
   <label class="key">Line <input id="line" placeholder="E5.8" aria-label="Spec line" data-key="/" autocomplete="off" spellcheck="false"></label>
-  <button id="pack" type="button" data-key="P" disabled title="Choose a run first: its Audit pack, sealed on this PC">Audit pack</button>
+  <button id="pack" type="button" data-key="P" title="The Audit pack of one run, sealed on this PC: choose the run, then press">Audit pack</button>
   <button id="all" type="button" data-key="Esc">All</button>
   <button id="again" type="button" data-key="U">Read again</button>
   <a id="arch" class="btn" target="_blank" rel="noopener" hidden>Arch</a>
 </header>
 <div id="filter"></div>
+<p id="say" role="status" hidden></p>
 <nav id="nav"></nav>
 <main id="main"><p>Reading the logs on this PC…</p></main>
 <script>
@@ -71,6 +78,21 @@ const post = async (path, body) => {
 };
 const $ = (id) => document.getElementById(id);
 let docs = null;
+// What the window has to say, in a line that is seen (the Audit pack's answers were small print beside the filter).
+function say(text, bad = false) { $('say').textContent = text; $('say').className = bad ? 'bad' : ''; $('say').hidden = !text; }
+// One log open alone ('' = the list of all logs); All logs comes back to the list.
+let one = '';
+const open = (key) => { one = key; say(''); paint(); scrollTo(0, 0); };
+// A copy of the rows shown of a log, as a .csv saved where the user says; the log itself stays where it is.
+function saveCopy(log, rows) {
+  const { run, line } = want();
+  const cell = (v) => '"' + String(v ?? '').replaceAll('"', '""') + '"';
+  const text = [['Run', 'Lines', 'When', 'Who', 'What'], ...rows.map((x) => [x.run, x.lines.join(' '), x.at, x.who, x.what])].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
+  const a = el('a', { href: URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/csv' })) });
+  a.download = [log.key, run, line].filter(Boolean).join('-') + '.csv';
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  say('A copy of ' + log.label + ' (' + rows.length + ' rows) is saved; the log stays where it is.');
+}
 // The address holds the filter: #run=T12, #line=E5.8, or both (#run=T12&line=E5.8).
 const want = () => { const p = new URLSearchParams(location.hash.slice(1)); return { run: p.get('run') || '', line: p.get('line') || '' }; };
 const go = (run, line) => { const p = new URLSearchParams(); if (run) p.set('run', run); if (line) p.set('line', line); location.hash = p.toString(); };
@@ -85,7 +107,7 @@ function paint() {
   if (!docs) return;
   const { run, line } = want();
   $('run').value = docs.runs.some((r) => r.id === run) ? run : '';
-  $('pack').disabled = !$('run').value || packing;
+  $('pack').disabled = packing;
   if (document.activeElement !== $('line')) $('line').value = line;
   const r = docs.runs.find((x) => x.id === run);
   $('filter').replaceChildren(...(run || line
@@ -94,11 +116,17 @@ function paint() {
   const keep = (row) => (!run || row.run === run) && (!line || row.lines.includes(line));
   const cell = (id, on, click) => el('button', { type: 'button', class: on ? 'on' : undefined, title: 'Show ' + id + ' in every log', onclick: click }, id);
   $('nav').replaceChildren();
+  if (one && !docs.logs.some((log) => log.key === one)) one = '';
+  if (one) $('nav').append(el('button', { type: 'button', 'data-key': 'B', title: 'Back to the list of all the logs (B, Backspace or Esc)', onclick: () => open('') }, '← All logs'));
   $('main').replaceChildren(...docs.logs.map((log) => {
     const rows = log.rows.filter(keep);
-    $('nav').append(el('a', { href: '#', class: rows.length ? undefined : 'none', onclick: (e) => { e.preventDefault(); $('log-' + log.key).scrollIntoView({ block: 'start' }); } }, log.label, el('span', {}, String(rows.length))));
+    $('nav').append(el('a', { href: '#', class: (rows.length ? '' : 'none') + (log.key === one ? ' on' : '') || undefined, onclick: (e) => { e.preventDefault(); open(log.key); } }, log.label, el('span', {}, String(rows.length))));
+    if (one && log.key !== one) return null;
     return el('section', { id: 'log-' + log.key },
-      el('h3', {}, log.label, el('span', { class: 'n' }, String(rows.length)), el('small', {}, log.from)),
+      el('h3', {}, log.label, el('span', { class: 'n' }, String(rows.length)), el('small', {}, log.from),
+        one ? el('span', { class: 'tools' },
+          el('button', { type: 'button', 'data-key': 'S', title: 'Save a copy of the rows shown, as a .csv; the log stays where it is', onclick: () => saveCopy(log, rows) }, 'Save a copy'),
+          el('button', { type: 'button', 'data-key': 'T', title: 'Print this log, or save it as a PDF', onclick: () => window.print() }, 'Print')) : null),
       rows.length
         ? el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Run'), el('th', {}, 'Lines'), el('th', {}, 'When'), el('th', { class: 'who' }, 'Who'), el('th', {}, 'What'))),
             el('tbody', {}, ...rows.map((x) => el('tr', {},
@@ -108,25 +136,32 @@ function paint() {
               el('td', { class: 'who' }, x.who),
               el('td', { class: 'what' }, x.what)))))
         : el('p', { class: 'empty' }, log.rows.length ? 'None for this ' + (run && line ? 'run and line' : run ? 'run' : 'line') + '.' : log.none));
-  }));
+  }).filter(Boolean));
 }
 // The Audit pack of the run shown (OWNER WORDS 12-23 20:18: "One button on any run exports the spec revision, verdicts,
 // provenance chain, diffs, access log, and cost as a single sealed file"): made and sealed by this PC, saved here.
 let packing = false;
 async function pack() {
   const run = $('run').value;
-  if (!run || packing) return;
+  if (packing) return;
+  if (!run) {
+    // It always answers (owner 12-23: it "didn't answer"): with no run chosen it says so and opens the list of runs.
+    say(docs?.runs.length ? 'Choose a run: the Audit pack is of one run. Pick it under Run, then press Audit pack.' : 'Audit was not run: this PC has no run yet, so there is no pack to seal.', true);
+    $('run').focus(); try { $('run').showPicker?.(); } catch {}
+    return;
+  }
   packing = true; $('pack').disabled = true; $('pack').textContent = 'Sealing…';
   try {
     const sealed = await post('pack', { run });
     const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(sealed, null, 1)], { type: 'application/json' })) });
     a.download = 'audit-pack-' + run + '-' + sealed.made.slice(0, 10) + '.json';
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    $('filter').append(el('small', {}, ' · Audit pack of ' + run + ' saved, sealed by key ' + sealed.seal.key));
+    const none = !(sealed.parts?.verdicts ?? []).length;
+    say('Audit pack of ' + run + ' saved, sealed by key ' + sealed.seal.key + '.' + (none ? ' Audit was not run on it: the pack has no verdicts.' : ''), none);
   } catch (e) {
-    $('filter').append(el('small', { class: 'bad' }, ' · Audit pack not made. ' + e.message));
+    say('Audit pack not made. ' + e.message, true);
   } finally {
-    packing = false; $('pack').textContent = 'Audit pack'; $('pack').disabled = !$('run').value;
+    packing = false; $('pack').textContent = 'Audit pack'; $('pack').disabled = false;
   }
 }
 // The Helm's part Docs opens this window with #pack=T12: the pack of that run is made once, the run then shown.
@@ -137,7 +172,7 @@ function packAsked() {
   if (!asked || !docs) return;
   if (!docs.runs.some((r) => r.id === asked)) {
     pending = asked;
-    $('filter').append(el('small', { class: 'bad' }, ' · No run ' + asked + ' on this PC yet.'));
+    say('Audit was not run: no run ' + asked + ' on this PC yet, so there is no pack to seal.', true);
     return;
   }
   pending = '';
@@ -182,8 +217,10 @@ addEventListener('hashchange', () => { paint(); packAsked(); });
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
-  if (e.key === 'Escape') { e.preventDefault(); e.target.blur?.(); go('', ''); return; }
+  if (e.key === 'Escape') { e.preventDefault(); e.target.blur?.(); if (one) open(''); else go('', ''); return; }
   if (typing) return;
+  if (one && (e.key === 'Backspace' || e.key === 'b' || e.key === 'B')) { e.preventDefault(); open(''); return; }
+  if (one && (e.key === 's' || e.key === 'S' || e.key === 't' || e.key === 'T')) { e.preventDefault(); document.querySelector('.tools [data-key="' + e.key.toUpperCase() + '"]')?.click(); return; }
   if (e.key === '/') { e.preventDefault(); $('line').focus(); $('line').select(); }
   else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); $('run').focus(); try { $('run').showPicker?.(); } catch {} }
   else if (e.key === 'u' || e.key === 'U') { e.preventDefault(); read(); }
