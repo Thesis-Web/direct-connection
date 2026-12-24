@@ -399,3 +399,11 @@ test("Connect this PC knows the PC is connected: no download then; Disconnect an
   assert.doesNotMatch(pc, /direct-connection\.tgz/);
   for (const words of ["'Connect another PC'", "'Disconnect'", "'/direct/forget'", "--unit"]) assert.ok(pc.includes(words), words);
 });
+
+// Tried in Firefox and in WebKit (Safari's engine) 12-24, on the owner's "we need to try these ... nothing kills a build
+// faster than one that won't load on a browser": the wide East Asian space (U+3000) between the keys of the foot line
+// is drawn as an empty box by a browser on a machine with no East Asian font. BOT WORDS: plain spaces only.
+test("the page holds no wide East Asian space: a browser with no such font draws an empty box for it", () => {
+  assert.ok(!page.includes("\u3000"), "U+3000 is in the page");
+  assert.match(page, /<span id="help">[^<]*\u00a0 ·\u00a0 [^<]*<\/span>/, "the keys of the foot line are parted by plain spaces and a dot");
+});
