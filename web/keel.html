@@ -116,6 +116,10 @@ dialog.whole[open] { display: flex; flex-direction: column; }
 dialog.whole > div { padding: 10px 16px; display: flex; align-items: center; }
 dialog iframe { flex: 1; border: 0; }
 dialog::backdrop { background: #050809ce; }
+dialog h3 { margin: 18px 0 2px; font-size: 14px; color: var(--a); }
+dialog h3 + p { margin: 0 0 8px; color: var(--dim); font-size: 13.5px; line-height: 1.5; }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+.keys { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; font-size: 13px; margin-bottom: 12px; }
 .dhead { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .row input { width: 18px; height: 18px; accent-color: var(--a); }
@@ -169,7 +173,7 @@ code.cmd { display: block; margin: 6px 0 10px; padding: 9px 11px; background: #0
 <header><a id="home" href="/">ExNulla</a><div class="brand"><b>⌁</b><span>Keel</span></div><button id="project" type="button" title="Projects" aria-haspopup="dialog"></button><small id="rev"></small><small id="pc" role="status"></small><small id="note" class="warn" role="status"></small><button id="news" type="button" hidden>Site updated · refresh your browser</button><div class="grow"></div>
 <button id="connect" class="accent" type="button" hidden>Connect this PC</button>
 <button id="start" type="button" data-key="S">Start</button><button id="stop" type="button" data-key="X">Stop</button><button id="stopNow" class="wide" type="button" data-key="⇧X">Stop now</button>
-<button id="settings" class="wide" type="button" data-key=",">Settings</button><button id="menu" type="button" data-key="?" aria-label="Menu and keys">☰</button></header>
+<button id="menu" type="button" data-key="?" aria-label="Menu and keys">☰</button></header>
 <div id="stats"></div>
 <div id="tools"></div>
 <div id="agents"></div>
@@ -611,14 +615,34 @@ function pickBox(i) {
     draw();
   } }, 'Put here'))));
 }
-function connectBox() {
-  box('Connect this PC',
+// The PC of the account, by what the site knows: `on` (its tick came in the last minute), `paired` (a PC is connected to
+// the account). The download and the steps are shown only for a PC not yet connected (owner 12-23 22:2x).
+const pcWords = () => on ? 'connected and running' : paired ? 'connected, not running now' : 'not connected';
+async function disconnect() {
+  if (!confirm('Disconnect the PC from this account? Its workers keep running; this page stops seeing them.')) return;
+  await send('/direct/forget', {}).then(() => toast('The PC is disconnected.'), (e) => toast(e.message));
+  $('#dlg').close();
+}
+function pcBox() {
+  box('Your PC · ' + pcWords(),
+    el('p', {}, on
+      ? 'Direct Connection is running on your PC and this account sees it. The windows, logs and prompts of your workers stay on it; this page gets lights and counts only. There is nothing to download.'
+      : 'A PC is connected to this account, but Direct Connection is not running on it now, so no worker shows. Start it on that PC:'),
+    on ? null : el('code', { class: 'cmd' }, 'node direct-connection/direct-connection.mjs'),
+    on ? null : el('p', {}, 'To have it start with the PC every time, this prints the service to install: ', el('code', {}, 'node direct-connection/direct-connection.mjs --unit')),
+    el('div', { class: 'acts' },
+      el('button', { type: 'button', 'data-key': 'A', onclick: () => connectBox(true) }, 'Connect another PC'),
+      el('button', { type: 'button', 'data-key': 'D', onclick: disconnect }, 'Disconnect')));
+}
+function connectBox(another = false) {
+  if (!another && (on || paired)) return pcBox();
+  box(another ? 'Connect another PC' : 'Connect this PC',
     el('p', {}, 'Direct Connection is a small program you run on the PC where your workers run. It shows you their windows and logs there, on your PC, and tells this page only which lights are on and how many of each thing there are.'),
-    el('p', {}, 'First time: download it and start it. It needs Node 20 or newer.'),
-    el('a', { class: 'btn', href: '/direct/direct-connection.tgz', download: '' }, 'Download Direct Connection'),
+    el('p', {}, '1. Download it and start it on that PC. It needs Node 20 or newer.'),
+    el('a', { class: 'btn', 'data-key': 'D', href: '/direct/direct-connection.tgz', download: '' }, 'Download Direct Connection'),
     el('code', { class: 'cmd' }, 'tar xzf direct-connection.tgz && node direct-connection/direct-connection.mjs'),
-    el('p', {}, 'When it runs, press Connect. A page on your PC opens and asks you to confirm.'),
-    el('button', { type: 'button', class: 'accent', onclick: async (e) => {
+    el('p', {}, '2. When it runs, press Connect. A page on that PC opens and asks you to confirm.'),
+    el('button', { type: 'button', class: 'accent', 'data-key': 'C', onclick: async (e) => {
       const w = window.open('', 'keel-connect', 'popup,width=560,height=440');
       try {
         const { code } = await send('/direct/code', {});
@@ -628,19 +652,34 @@ function connectBox() {
       } catch (error) { w?.close(); toast(error.message); }
     } }, 'Connect'));
 }
-function settingsBox() {
-  box('Settings',
-    el('label', { class: 'row' }, 'Show the Arch tab on the left', el('input', { type: 'checkbox', checked: mem.get('archTab', true), onchange: (e) => { mem.set('archTab', e.target.checked); keepLayout(); draw(); } })),
-    el('label', { class: 'row' }, 'Plug in the Helm: its tab on the bottom edge', el('input', { type: 'checkbox', checked: mem.get('helmTab', true), onchange: (e) => { mem.set('helmTab', e.target.checked); keepLayout(); draw(); } })),
-    el('div', { class: 'row' }, 'Agents, levels and flows', el('button', { type: 'button', onclick: fullBox }, 'Open')),
-    el('div', { class: 'row' }, paired ? 'A PC is connected to this account' : 'No PC is connected to this account', el('span', {}, el('button', { type: 'button', onclick: connectBox }, 'Connect a PC'), ' ', paired ? el('button', { type: 'button', onclick: async () => { await send('/direct/forget', {}).catch((e) => toast(e.message)); $('#dlg').close(); } }, 'Disconnect') : null)));
-}
-const KEYS = [['P', 'Projects'], ['1 to 8, ← →', 'Pick a handler'], ['J K, ↑ ↓', 'Next and previous part'], ['W', "Open the worker's window"], ['H', 'Put another handler in this place'], ['M', 'More or fewer handlers'], ['Alt ⇧A', 'Arch'], ['Alt ⇧G', 'Git'], ['Alt ⇧E', 'ExNulla'], ['Alt ⇧S', 'The ExNulla site'], ['Alt ⇧L', 'The ExNulla Lab'], ['Alt ⇧H', 'The Helm'], ...SIGNALS.map(([, label, k]) => [k, label]), ['S', 'Start a build'], ['X', 'Stop after this turn'], ['⇧X', 'Stop now'], [',', 'Settings'], ['?', 'This list']];
+// One Menu, built as Arch's (owner 12-23 22:35: "arch menu is the best we have"; "I would think settings would be inside
+// menu on keel"): for each thing a heading, what it is and why, its buttons with their keys; the keys last.
+const settingsBox = () => menuBox();
+const KEYS = [['P', 'Projects'], ['1 to 8, ← →', 'Pick a handler'], ['J K, ↑ ↓', 'Next and previous part'], ['W', "Open the worker's window"], ['H', 'Put another handler in this place'], ['M', 'More or fewer handlers'], ['Alt ⇧A', 'Arch'], ['Alt ⇧G', 'Git'], ['Alt ⇧E', 'ExNulla'], ['Alt ⇧S', 'The ExNulla site'], ['Alt ⇧L', 'The ExNulla Lab'], ['Alt ⇧H', 'The Helm'], ...SIGNALS.map(([, label, k]) => [k, label]), ['S', 'Start a build'], ['X', 'Stop after this turn'], ['⇧X', 'Stop now'], [', or ?', 'This Menu: the settings and every key']];
 function menuBox() {
-  box('Menu', el('div', { class: 'row' }, 'Signed in as ' + account, el('span', {}, el('button', { type: 'button', onclick: settingsBox }, 'Settings'), ' ', el('button', { type: 'button', onclick: signOut }, 'Sign out'))),
-    el('div', { class: 'row' }, 'Stop now', el('button', { type: 'button', onclick: () => { $('#dlg').close(); stopNow(); } }, 'Stop now')),
-    el('div', { class: 'row' }, 'Go to', el('span', {}, el('a', { class: 'btn', href: '/' }, 'ExNulla'), ' ', el('a', { class: 'btn', href: '/about/' }, 'ExNulla site'), ' ', el('a', { class: 'btn', href: '/lab/' }, 'Lab'), ' ', el('button', { type: 'button', onclick: openArch }, 'Arch'), ' ', el('button', { type: 'button', onclick: openGit }, 'Git'), ' ', mem.get('helmTab', true) !== false ? el('button', { type: 'button', onclick: toggleHelm }, 'Helm') : null)),
-    el('h1', {}, 'Keys'), ...KEYS.map(([k, what]) => el('div', { class: 'row' }, what, el('kbd', {}, k))));
+  const part = (title, words, ...acts) => [el('h3', {}, title), el('p', {}, words), el('div', { class: 'acts' }, ...acts)];
+  const act = (words, key, onclick) => el('button', { type: 'button', 'data-key': key, onclick }, words);
+  const keyed = (key, node) => { node.dataset.key = key; return node; };
+  const shut = (run) => () => { $('#dlg').close(); run(); };
+  const tick_ = (words, name) => el('label', { class: 'row' }, words, el('input', { type: 'checkbox', checked: mem.get(name, true), onchange: (e) => { mem.set(name, e.target.checked); keepLayout(); draw(); } }));
+  box('Menu',
+    ...part('Your PC · ' + pcWords(), 'The PC where your workers run. Direct Connection on it shows this page their lights and counts; their windows and logs stay there.',
+      act(on || paired ? 'Your PC' : 'Connect this PC', 'C', () => connectBox())),
+    ...part('The build', 'Start sets the orch to work on the open project. Stop lets the workers finish the turn they are in, then holds. Stop now kills every worker at once and loses the turn: only when something runs away.',
+      act('Start', 'S', shut(start)), act('Stop after this turn', 'X', shut(stop)), act('Stop now', 'N', shut(stopNow))),
+    ...part('Projects', 'A project is one build: an Arch stack and the agents that build it. Open another, or make a new one.',
+      act('Projects', 'P', projectBox)),
+    ...part('Agents, levels and flows', 'Agents: the workers of this build, and the handler each one runs (a handler is what a worker reads before it works). Levels: what each agent may do on the stack. Flows: the order the work passes from one agent to the next.',
+      act('Set up agents, levels and flows', 'F', fullBox)),
+    el('h3', {}, 'This page'), el('p', {}, 'The ghost tabs on the edges of this page. The Arch tab goes to the stack of this build; the Helm\'s tab brings your command center up over the page.'),
+    tick_('Show the Arch tab on the left', 'archTab'),
+    tick_('Plug in the Helm: its tab on the bottom edge', 'helmTab'),
+    ...part('Go to', 'The other pages of the site, with this sign-in.',
+      keyed('1', el('a', { class: 'btn', href: '/' }, 'ExNulla')), keyed('2', el('a', { class: 'btn', href: '/about/' }, 'ExNulla site')), keyed('3', el('a', { class: 'btn', href: '/lab/' }, 'Lab')),
+      act('Arch', '4', openArch), act('Git', '5', openGit), mem.get('helmTab', true) !== false ? el('button', { type: 'button', onclick: toggleHelm }, 'Helm') : null),
+    el('h3', {}, 'Shortcuts'), el('p', {}, 'Each one is also printed on its button. Single keys work when you are not typing in a box; Esc leaves a box.'),
+    el('div', { class: 'keys' }, ...KEYS.map(([k, what]) => el('div', {}, el('kbd', {}, k), ' ' + what))),
+    el('div', { class: 'row' }, 'Signed in as ' + account, act('Sign out', 'Q', signOut)));
 }
 // The settings of the build stack are Keel's own page, opened here with the sign-in there is.
 function fullBox() {
@@ -662,7 +701,6 @@ const stopNow = () => { if (confirm('This kills every worker and loses the turn.
 Object.assign($('#start'), { onclick: start });
 $('#stop').onclick = stop;
 $('#stopNow').onclick = stopNow;
-$('#settings').onclick = settingsBox;
 $('#menu').onclick = menuBox;
 $('#connect').onclick = connectBox;
 $('#project').onclick = projectBox;
@@ -717,7 +755,14 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' || (e.altKey && e.shiftKey && e.code === 'KeyH')) { e.preventDefault(); helmDown(); }
     return;
   }
-  if ($('#main').hidden || $('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+  if ($('#dlg').open && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    // In a box, a key presses the button that names it (owner: keys on the buttons, not looked up in a menu).
+    const named = [...$('#dlg').querySelectorAll('[data-key]')].find((b) => b.dataset.key.toLowerCase() === e.key.toLowerCase());
+    if (named) { e.preventDefault(); named.click(); }
+    return;
+  }
+  if ($('#main').hidden || $('dialog[open]') || typing) return;
   if (e.ctrlKey || e.metaKey) return;
   if (e.altKey) {
     // By the key's place, as in Arch: on a Mac, Option changes the letter.
