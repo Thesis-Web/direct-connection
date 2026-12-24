@@ -65,7 +65,8 @@ async function half(t, file, url) {
 test("the version is a hash of the code of the half, the same in the folder and in the package", () => {
   assert.match(current, /^[0-9a-f]{16}$/);
   // Mended 12-23: the half has a new file, clis.mjs (owner: any user's LLM, not Claude Code only); it is code of the half.
-  assert.deepEqual([...codeOf(pc).keys()].sort(), ["clis.mjs", "direct-connection.mjs", "run.mjs", "seat.mjs", "version.mjs", "window.html"]);
+  // Mended again 12-23: watch.mjs, the token watch of the PC (owner 20:34: "all the features of my token watch there").
+  assert.deepEqual([...codeOf(pc).keys()].sort(), ["clis.mjs", "direct-connection.mjs", "run.mjs", "seat.mjs", "version.mjs", "watch.mjs", "window.html"]);
   assert.equal(versionOf(unpack(readFileSync(join(root, "direct-connection.tgz")))), current);
   assert.notEqual(versionOf(codeOf(oldCopy())), current);
 });
