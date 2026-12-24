@@ -4,6 +4,7 @@
   "build": "My build",
   "since": "2026-12-01T00:00:00Z",
   "type": true,
+  "restart": "hand",
   "repo": "/path/to/the/repo/of/the/build",
   "start": ["claude", "--name", "{seat}"],
   "seats": [

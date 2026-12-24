@@ -20,7 +20,7 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { connect as dial } from "node:net";
 import { createServer } from "node:http";
-import { clear, clearOther, start } from "./seat.mjs";
+import { clear, clearOther, restart, start } from "./seat.mjs";
 import { codeOf, unpack, versionOf } from "./version.mjs";
 import { createHash } from "node:crypto";
 import { cliOfProcess, clisOf, readLine, readWhole, stoppedOf, sumOf } from "./clis.mjs";
@@ -985,7 +985,7 @@ function tick() {
       cli: one.cli ?? "claude",
       quiet: one.last ? 60 * Math.floor(Math.max(0, Date.now() - one.last) / 60_000) : null,
       // Why it stopped, in a word ("limit", "lost the line", "error"; never the text), and when the PC starts it again.
-      ...(isStopped(one) ? { why: one.stopped.why, again: null } : {}),
+      ...(isStopped(one) ? { why: one.stopped.why, again: againOf(one) } : {}),
     })),
     working: at ? [at.id, at.worker] : null,
     tokens, reread,
@@ -997,6 +997,36 @@ function tick() {
     git: repo ? { web: repo.web, branch: repo.branch, ahead: repo.ahead } : null,
   };
 }
+// ---- a worker started again after a limit or a lost line (OWNER WORDS, his list 12-23: "auto restart/ manual
+// restart"). By hand: Restart in its window. On its own, when the config says "restart": "auto" (BOT WORDS): a limit, a
+// minute after it resets (30 minutes after the stop when its log says no time); a lost line, a minute after, then 2, 4
+// ... up to 32 minutes while it fails, from 1 again after an answer; another error never, as starting again does not
+// mend it. Each stop is tried once; a try refused (a question open, words in its box) is tried again a minute later.
+const restarts = new Map(); // a seat -> { n: tries since its last answer, at: the stop last tried, last: when, next }
+function againOf(one) {
+  if (config.restart !== "auto" || !isStopped(one)) return null;
+  const { why, at, resets } = one.stopped, tried = restarts.get(one.worker);
+  const n = tried && !(one.answered > tried.last) ? tried.n : 0;
+  if (why === "limit") return resets ? resets + 60_000 : at + 30 * 60_000;
+  if (why === "lost the line") return at + Math.min(32, 2 ** n) * 60_000;
+  return null;
+}
+const isClaude = (own) => !own.cli || own.cli === "claude";
+async function restartSoon() {
+  for (const one of of("worker:")) {
+    const own = config.seats.find(({ seat }) => seat === one.worker), again = againOf(one), tried = restarts.get(one.worker);
+    if (!own || again === null || Date.now() < Math.max(again, tried?.next ?? 0) || tried?.at === one.stopped.at) continue;
+    const n = tried && !(one.answered > tried.last) ? tried.n : 0;
+    restarts.set(one.worker, { n: n + 1, at: one.stopped.at, last: Date.now(), next: 0 });
+    try {
+      console.log(`Restarted: ${(await restart(one.worker, { claude: isClaude(own), busy: one.status === "busy" })).said} (${one.stopped.why}).`);
+    } catch (error) {
+      restarts.set(one.worker, { n, at: null, last: tried?.last ?? 0, next: Date.now() + 60_000 });
+      console.error(`Not restarted: ${one.worker}: ${error.message}`);
+    }
+  }
+}
+if (config.restart === "auto") setInterval(() => void restartSoon(), 5_000);
 // Sent when it changes, once a second at most, and every 25 seconds as a sign
 // of life.
 function tickSoon() {
@@ -1078,6 +1108,12 @@ const posts = {
     const own = seatOf(worker);
     if (!own.cli || own.cli === "claude") return clear(String(worker), handler, homedir());
     return clearOther(own.seat, handler, { from: homedir(), words: clis[own.cli]?.clear ?? "/clear", busy: things.get(`worker:${own.seat}`)?.status === "busy" });
+  },
+  // Restart by hand: "continue", to a worker stopped by a limit, a lost line or an error.
+  restart: async ({ worker }) => {
+    const own = seatOf(worker), one = things.get(`worker:${own.seat}`);
+    if (!one || !isStopped(one)) throw new Error(`${own.seat} is not stopped.`);
+    return restart(own.seat, { claude: isClaude(own), busy: one.status === "busy" });
   },
   // A seat of another CLI starts with its own command: the seat's, else its CLI's ("{model}" is the seat's model).
   start: async ({ worker }) => {

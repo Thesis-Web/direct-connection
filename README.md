@@ -70,3 +70,11 @@ tokens are read from its own log (Codex, Gemini CLI, Qwen Code, opencode),
 counted per worker for today and in all. A CLI that logs none shows "not
 logged". DeepSeek and Kimi models run inside these CLIs by their APIs and are
 counted there.
+
+A worker stopped by a limit, a lost line (no internet, or no answer from the
+API) or another error, as its own log says (Claude Code, Codex), shows
+"stopped" and why in a word; the text of the error stays on the PC. Its window
+has Restart (Alt Shift R), which types "continue". With `"restart": "auto"` in
+the config the PC does it on its own: a minute after a limit resets; after a
+lost line a minute later, then 2, 4 … up to 32 minutes while it fails; never
+after another error, as starting again does not mend it.

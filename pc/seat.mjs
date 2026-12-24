@@ -198,6 +198,27 @@ export async function clearOther(seat, file, { from = process.cwd(), words = "/c
   if (!seen) throw new Refused(`typed into ${seat}, but its screen does not show the handler line`, 4);
   return { said: `${seat} cleared at ${clock()} and pointed at ${handler}` };
 }
+// Restarts a worker stopped by a limit or a lost line: types "continue" (BOT WORDS: the word that sends Claude Code and
+// Codex on). Refused, as clear is, while it is in a turn, has a question open or holds words not sent (Claude Code).
+export async function restart(seat, { claude = true, busy = false } = {}) {
+  await reachable(seat);
+  const send = (...keys) => tmux("send-keys", "-t", pane(seat), ...keys);
+  if (claude) {
+    const lines = await screenOf(seat, true);
+    const text = lines.map(plain).join("\n"), box = boxOf(lines);
+    if (await busyOn(seat, text)) throw new Refused(`${seat} is in the middle of a turn.`, 3);
+    if (box === null) throw ASKS.test(text) ? new Refused(`${seat} has a question open. Answer it first.`, 3) : new Refused(`${seat} shows no box for a prompt.`);
+    if (box !== "") throw new Refused(`${seat} holds words in its box not sent yet: "${box.slice(0, 60)}". Send them or delete them first.`, 3);
+    await send("-l", "continue");
+    await until(seat, (got) => got === "continue", 3000);
+  } else {
+    if (busy) throw new Refused(`${seat} is in the middle of a turn.`, 3);
+    await send("-l", "continue");
+  }
+  await wait(300);
+  await send("Enter");
+  return { said: `${seat} told to continue at ${clock()}` };
+}
 // Opens a seat's Claude, or the command of its CLI, in a tmux session of its name; one that is there is left be.
 export async function start(seat, { command = ["claude", "--name", "{seat}"], model, effort, cwd = homedir(), claude = true } = {}) {
   if (typeof seat !== "string" || seat === "" || /[.:\x00-\x1f]/.test(seat)) throw new Refused("a seat is named by its tmux session, with no . or : in the name.");
