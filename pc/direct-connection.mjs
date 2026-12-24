@@ -20,7 +20,7 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { connect as dial } from "node:net";
 import { createServer } from "node:http";
-import { clear, clearOther, restart, start } from "./seat.mjs";
+import { clear, clearOther, restart, start, stop } from "./seat.mjs";
 import { codeOf, unpack, versionOf } from "./version.mjs";
 import { createHash } from "node:crypto";
 import { cliOfProcess, clisOf, readLine, readWhole, stoppedOf, sumOf } from "./clis.mjs";
@@ -1114,6 +1114,15 @@ const posts = {
     const own = seatOf(worker), one = things.get(`worker:${own.seat}`);
     if (!one || !isStopped(one)) throw new Error(`${own.seat} is not stopped.`);
     return restart(own.seat, { claude: isClaude(own), busy: one.status === "busy" });
+  },
+  // Stop: its turn ended and its CLI's process ended, in the seat's own window; Start opens it again.
+  stop: async ({ worker }) => {
+    const own = seatOf(worker), one = things.get(`worker:${own.seat}`);
+    if (!one?.pid) throw new Error(`${own.seat} is not running.`);
+    const done = await stop(own.seat, one.pid);
+    await readSessions();
+    await readOthers();
+    return done;
   },
   // A seat of another CLI starts with its own command: the seat's, else its CLI's ("{model}" is the seat's model).
   start: async ({ worker }) => {

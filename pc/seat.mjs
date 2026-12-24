@@ -219,6 +219,34 @@ export async function restart(seat, { claude = true, busy = false } = {}) {
   await send("Enter");
   return { said: `${seat} told to continue at ${clock()}` };
 }
+// Stops a worker (BOT WORDS): Esc ends its turn, then its CLI's process is ended, SIGTERM, and SIGKILL when it has not
+// ended in five seconds. Only a process of the seat's own window is ended. The window ends with it when the CLI was its
+// command; a shell that started it stays.
+export async function stop(seat, pid) {
+  await reachable(seat);
+  const top = Number((await tmux("list-panes", "-t", pane(seat), "-F", "#{pane_pid}")).split("\n")[0]);
+  let up = pid;
+  for (let i = 0; i < 50 && up > 1 && up !== top; i += 1) up = parentOf(up);
+  if (!pid || up !== top) throw new Refused(`${seat} is not running in its window.`, 3);
+  await tmux("send-keys", "-t", pane(seat), "Escape").catch(() => undefined);
+  await wait(300);
+  const alive = () => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  for (const signal of ["SIGTERM", "SIGKILL"]) {
+    try {
+      process.kill(pid, signal);
+    } catch {}
+    for (let i = 0; i < 50 && alive(); i += 1) await wait(100);
+    if (!alive()) break;
+  }
+  return { said: `${seat} stopped at ${clock()}` };
+}
 // Opens a seat's Claude, or the command of its CLI, in a tmux session of its name; one that is there is left be.
 export async function start(seat, { command = ["claude", "--name", "{seat}"], model, effort, cwd = homedir(), claude = true } = {}) {
   if (typeof seat !== "string" || seat === "" || /[.:\x00-\x1f]/.test(seat)) throw new Refused("a seat is named by its tmux session, with no . or : in the name.");

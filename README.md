@@ -77,4 +77,6 @@ API) or another error, as its own log says (Claude Code, Codex), shows
 has Restart (Alt Shift R), which types "continue". With `"restart": "auto"` in
 the config the PC does it on its own: a minute after a limit resets; after a
 lost line a minute later, then 2, 4 … up to 32 minutes while it fails; never
-after another error, as starting again does not mend it.
+after another error, as starting again does not mend it. Stop (Alt Shift X)
+ends a worker: Esc ends its turn, then its CLI's process is ended; Start opens
+it again.

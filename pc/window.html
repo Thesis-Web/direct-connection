@@ -212,11 +212,20 @@ if (view === 'w') {
   } }, 'Restart');
   addEventListener('keydown', (e) => { if (e.altKey && e.shiftKey && e.code === 'KeyC' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); openHand(); } });
   addEventListener('keydown', (e) => { if (e.altKey && e.shiftKey && e.code === 'KeyR' && !e.ctrlKey && !e.metaKey && !restartGo.hidden) { e.preventDefault(); restartGo.click(); } });
+  // Stop: its turn ended and its CLI ended (Alt Shift X); Start, in the list of workers, opens it again.
+  const stopGo = el('button', { type: 'button', class: 'tiny', 'data-key': 'Alt⇧X', title: 'End this worker: its turn and its CLI', onclick: async () => {
+    if (stopGo.disabled || !confirm('Stop ' + arg + '? Its turn is lost and its CLI ends. Start opens it again.')) return;
+    stopGo.disabled = true; msg.className = ''; msg.textContent = 'Stopping ' + arg + '…';
+    try { const { said } = await post('stop', { worker: arg }); msg.className = 'good'; msg.textContent = 'Done: ' + said; }
+    catch (er) { msg.className = 'bad'; msg.textContent = 'Not stopped. ' + er.message; }
+    stopGo.disabled = false;
+  } }, 'Stop');
+  addEventListener('keydown', (e) => { if (e.altKey && e.shiftKey && e.code === 'KeyX' && !e.ctrlKey && !e.metaKey && kind === 'tmux') { e.preventDefault(); stopGo.click(); } });
   document.body.append(pre, keys, hand, form, msg);
   let kind = '', wide = 80;
   // Opened by the Helm at its hand-over: the form opens when the worker is known, and waits for the user to press it.
-  let wantHand = location.hash === '#hand', wantRestart = location.hash === '#restart';
-  if (wantHand || wantRestart) history.replaceState(null, '', location.pathname);
+  let wantHand = location.hash === '#hand', wantRestart = location.hash === '#restart', wantStop = location.hash === '#stop';
+  if (wantHand || wantRestart || wantStop) history.replaceState(null, '', location.pathname);
   const fit = () => { if (kind === 'tmux') pre.style.fontSize = Math.min(14, Math.max(8, (pre.clientWidth - 30) / (wide * 0.603))) + 'px'; };
   addEventListener('resize', fit);
   screen = (lines) => {
@@ -235,12 +244,14 @@ if (view === 'w') {
       pre.className = kind;
       keys.replaceChildren(el('button', { type: 'button', class: 'tiny', onclick: async () => { try { const { lines } = await post('earlier', { worker: arg }), pen = {}; past.replaceChildren(...lines.map((l) => ansi(l, pen))); if (kind === 'headless') live.replaceChildren(); pre.scrollTop = live.offsetTop - 260; } catch (e) { msg.textContent = e.message; } } }, 'Earlier'),
         ...(kind === 'tmux' ? [['Esc', 'Escape'], ['↑', 'Up'], ['↓', 'Down'], ['Tab', 'Tab'], ['Enter', 'Enter'], ['1', '1'], ['2', '2'], ['3', '3']].map(([label, key]) => el('button', { type: 'button', class: 'tiny', 'aria-label': 'Key ' + key, onclick: () => type({ key }) }, label)) : []),
-        kind === 'tmux' ? el('button', { type: 'button', class: 'tiny', 'data-key': 'Alt⇧C', title: 'Clear this seat and hand it a handler file', onclick: openHand }, 'Clear and hand over') : null, restartGo, el('span', { class: 'grow' }), el('small', {}, 'Closing this window does not stop the worker.'));
+        kind === 'tmux' ? el('button', { type: 'button', class: 'tiny', 'data-key': 'Alt⇧C', title: 'Clear this seat and hand it a handler file', onclick: openHand }, 'Clear and hand over') : null, restartGo, kind === 'tmux' ? stopGo : null, el('span', { class: 'grow' }), el('small', {}, 'Closing this window does not stop the worker.'));
     }
     restartGo.hidden = word(w) !== 'stopped';
     if (wantHand && kind) { wantHand = false; openHand(); }
     // Opened by the Helm at the Restart of a worker: its button has the focus; the user presses it.
     if (wantRestart && !restartGo.hidden) { wantRestart = false; restartGo.focus(); }
+    // Opened by the Helm at the Stop of a worker: its button has the focus; the user presses it.
+    if (wantStop && kind === 'tmux') { wantStop = false; stopGo.focus(); }
   };
   field.focus();
 } else if (view === 'log') {
