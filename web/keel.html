@@ -110,10 +110,11 @@ nav { display: none; }
 .gtab:hover, .gtab:focus-visible { opacity: 1; color: #e8eefc; border-color: var(--a); }
 .gtab span { font: 650 13px/1 system-ui, sans-serif; letter-spacing: 1.5px; }
 .gtab kbd { font: 10px/1.25 ui-monospace, Consolas, monospace; padding: 2px 3px; text-align: center; border: 1px solid currentColor; border-radius: 4px; }
-#archTab, #gitTab, #labTab { top: 50%; transform: translateY(-50%); flex-direction: column; }
-#archTab span, #gitTab span, #labTab span { writing-mode: vertical-rl; transform: rotate(180deg); }
+#archTab, #gitTab, #labTab { top: 50%; transform: translateY(-50%); flex-direction: column; gap: 6px; padding: 12px 4px 10px; }
+#archTab span, #gitTab span, #labTab span { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 12px; letter-spacing: 1.2px; }
+#archTab kbd, #gitTab kbd, #labTab kbd { font-size: 9px; padding: 1px 2px; }
 #archTab, #labTab { left: 0; border-left: 0; border-radius: 0 11px 11px 0; }
-#labTab { top: calc(50% + 112px); text-decoration: none; }
+#labTab { top: calc(50% + 95px); text-decoration: none; }
 #archTab[hidden] + #labTab { top: 50%; }
 #gitTab { right: 0; border-right: 0; border-radius: 11px 0 0 11px; }
 #moreTab { bottom: 0; left: 50%; transform: translateX(-50%); padding: 5px 16px; border-bottom: 0; border-radius: 11px 11px 0 0; }
@@ -152,6 +153,12 @@ code.cmd { display: block; margin: 6px 0 10px; padding: 9px 11px; background: #0
 #login { text-align: left; background: rgba(18, 23, 34, 0.92); width: 100%; max-width: 440px; box-sizing: border-box; }
 #login button { width: 100%; padding: 11px; font-size: 15px; }
 #loginError:empty { display: none; }
+/* the side tabs stand clear of the panels (owner 12-24, as Arch build 62): the first panel's scroll bar is on the left */
+@media (min-width: 1001px) {
+  .grid > .pane:first-child > .scroll { direction: rtl; padding-left: 22px; }
+  .grid > .pane:first-child > .scroll > * { direction: ltr; }
+  .grid > .pane:last-child > .scroll { padding-right: 22px; }
+}
 @media (max-width: 1000px) {
   header, footer, #tools, #stats, #agents { padding: 8px 12px; gap: 6px; }
   #stats { gap: 18px; }
