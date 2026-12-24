@@ -1,0 +1,21 @@
+// A stand-in for Codex in a terminal, for the tests of the workers of other CLIs: it writes its log as Codex 0.171 does
+// (session_meta, turn_context, task_started, token_count; task_complete when "done" is typed) and draws a screen.
+// Its file is named codex.mjs so that its process is known as Codex.
+import { appendFileSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+
+const folder = join(homedir(), ".codex", "sessions", "2026", "12", "23");
+mkdirSync(folder, { recursive: true });
+const log = join(folder, `rollout-2026-12-23T00-00-00-${process.pid}.jsonl`);
+const write = (type, payload) => appendFileSync(log, `${JSON.stringify({ timestamp: new Date().toISOString(), type, payload })}\n`);
+write("session_meta", { cwd: process.cwd(), originator: "codex-tui" });
+write("turn_context", { model: "gpt-fake" });
+write("event_msg", { type: "task_started" });
+write("event_msg", { type: "token_count", info: { total_token_usage: { total_tokens: 1050 }, last_token_usage: { input_tokens: 1000, cached_input_tokens: 400, output_tokens: 50 } } });
+console.log("SECRET-SCREEN-OF-CODEX\n› ");
+createInterface({ input: process.stdin }).on("line", (line) => {
+  if (line.trim() === "done") write("event_msg", { type: "task_complete" });
+  console.log(`› ${line}`);
+});

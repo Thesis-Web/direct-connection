@@ -1,0 +1,76 @@
+// The workers of other CLIs than Claude Code (owner 12-23 17:54: "The apps from day one were supposed to be for any users
+// llm to connect to"). A seat of the config names its CLI ("cli": "codex"); its worker is the process of that CLI in the
+// seat's tmux window. Its light comes from its own log when the CLI writes one (Codex: a turn begun, a turn done), else
+// from its screen (it moved in the last few seconds: working). Its tokens are read from its own log: the newest log of
+// that CLI begun in the folder the process runs in, after the process started. A CLI that writes none: not logged.
+// These run against a tmux server of their own and stand-ins (tests/cli/): the seats of the machine are never touched.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import test, { after } from "node:test";
+import { folder, freePort, root, run } from "./help.mjs";
+
+const home = folder();
+const env = { HOME: home, TMUX: "", TMUX_TMPDIR: home, DIRECT_HOME: home, XDG_RUNTIME_DIR: home };
+const tmux = (...args) => execFileSync("tmux", args, { encoding: "utf8", env: { ...process.env, ...env } });
+after(() => {
+  try {
+    tmux("kill-server");
+  } catch {}
+});
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+
+test("a worker of Codex and one of Ollama: each its CLI, its light, its tokens or none, and no text of a screen in the tick", async (t) => {
+  const sitePort = await freePort();
+  const ticks = [];
+  const site = createServer(async (req, res) => {
+    let text = "";
+    for await (const chunk of req) text += chunk;
+    if (req.url === "/direct/ping") ticks.push(JSON.parse(text));
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end("{}");
+  }).listen(sitePort, "127.0.0.1");
+  t.after(() => site.close());
+  const port = await freePort();
+  mkdirSync(join(home, ".claude", "sessions"), { recursive: true });
+  writeFileSync(join(home, "key.json"), JSON.stringify({ key: "the-key-of-this-pc", account: "acme" }));
+  writeFileSync(join(home, "config.json"), JSON.stringify({ site: `http://127.0.0.1:${sitePort}`, port, build: "Try", type: true, since: "2026-01-01T00:00:00Z",
+    seats: [{ seat: "cx", role: "builder", cli: "codex" }, { seat: "ol", role: "judge", cli: "ollama" }] }));
+  for (const [seat, file] of [["cx", "codex.mjs"], ["ol", "ollama.mjs"]]) tmux("new-session", "-d", "-s", seat, "-c", home, "-x", "100", "-y", "30", process.execPath, join(root, "tests", "cli", file));
+  await run(t, "pc/direct-connection.mjs", [], env, port);
+  const last = async (check, what) => {
+    for (let i = 0; i < 150; i += 1) {
+      const tick = ticks.at(-1);
+      if (tick && check(tick)) return tick;
+      await wait(100);
+    }
+    assert.fail(`${what}: ${JSON.stringify(ticks.at(-1))}`);
+  };
+  const worker = (tick, name) => tick.workers.find((w) => w.worker === name);
+
+  // Codex: working by its log (a turn begun), its tokens from its log: new input 1000 - 400 read again, and 50 out.
+  let tick = await last((one) => worker(one, "cx") && worker(one, "ol"), "both workers show");
+  assert.deepEqual({ ...worker(tick, "cx"), quiet: 0, window: 0 }, { worker: "cx", role: "builder", kind: "tmux", cli: "codex", id: "", step: 0, window: 0, quiet: 0, state: "on" });
+  tick = await last((one) => one.spent.cx, "the tokens of Codex are counted");
+  assert.deepEqual(tick.spent.cx, ["builder", "codex", 650, 650]);
+  assert.equal(tick.tokens.builder, 650);
+  // Ollama writes no log of its tokens: not logged, never 0. Its light is its screen: still, so idle.
+  assert.deepEqual(tick.spent.ol, ["judge", "ollama", null, null]);
+  tick = await last((one) => worker(one, "ol")?.state === "idle", "Ollama is idle while its screen is still");
+  assert.equal(worker(tick, "ol").cli, "ollama");
+  // A line typed to Ollama: its screen moves, so it is working; then still again.
+  tmux("send-keys", "-t", "=ol:", "-l", "hello");
+  tmux("send-keys", "-t", "=ol:", "Enter");
+  await last((one) => worker(one, "ol")?.state === "on", "Ollama works while its screen moves");
+  await last((one) => worker(one, "ol")?.state === "idle", "and is idle again");
+  // Codex's turn done, by its log.
+  tmux("send-keys", "-t", "=cx:", "-l", "done");
+  tmux("send-keys", "-t", "=cx:", "Enter");
+  await last((one) => worker(one, "cx")?.state === "idle", "Codex is idle when its turn is done");
+  assert.ok(!ticks.some((one) => JSON.stringify(one).includes("SECRET-SCREEN")), "no text of a screen goes to the site");
+  // The seat's CLI ended: no worker.
+  tmux("kill-session", "-t", "=cx");
+  await last((one) => !worker(one, "cx"), "a seat whose CLI ended is no worker");
+});
