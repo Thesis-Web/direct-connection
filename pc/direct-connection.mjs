@@ -24,6 +24,7 @@ import { clear, clearOther, restart, start, stop } from "./seat.mjs";
 import { codeOf, unpack, versionOf } from "./version.mjs";
 import { createHash } from "node:crypto";
 import { cliOfProcess, clisOf, readLine, readWhole, stoppedOf, sumOf } from "./clis.mjs";
+import { askLimits, createWatch, readProcs } from "./watch.mjs";
 
 // --unit prints a systemd user unit that starts this with the PC (see the
 // README), with the paths of this node and this file, and the PATH of the shell
@@ -991,6 +992,8 @@ function tick() {
       ...(isStopped(one) ? { why: one.stopped.why, again: againOf(one) } : {}),
     })),
     working: at ? [at.id, at.worker] : null,
+    // The token watch: every session of the last 5 hours on this PC, numbers and names only.
+    watch: things.get("watch") ?? null,
     tokens, reread,
     // The tokens of each worker (new input and output), in all and today: [role, CLI, in all, today]. null: not logged.
     since: config.since,
@@ -1060,6 +1063,21 @@ function tickSoon() {
   }, 1000);
 }
 setInterval(tickSoon, 25_000);
+
+// ---- the token watch (owner 12-23 20:34: "all the features of my token watch there"): every session of the last 5 hours
+// on this PC, read every 5 s; a seat is named by its seat. Numbers and names only (pc/watch.mjs). The limits are read
+// with the Claude login of this PC, unless the config says "limits": false.
+const watcher = createWatch({ home: homedir(), named: (sid) => [...seats.values()].find((one) => one.session === sid)?.seat ?? "" });
+const limitsNow = { rows: [], at: 0, note: config.limits === false ? "turned off in the config of this PC" : "not read yet", hist: [] };
+let watchSteps = 0;
+function watchStep() {
+    const now = Date.now();
+    if (watchSteps++ % 3 === 0) watcher.scan(now);
+    watcher.read();
+    const snap = watcher.snap(now, readProcs(homedir()));
+    set("watch", { ...snap, limits: { rows: limitsNow.rows.filter((x) => !x.reset || x.reset > now / 1000), at: limitsNow.at, note: limitsNow.note } });
+    if (config.limits !== false) void askLimits(limitsNow, homedir(), now / 1000);
+}
 
 // ---- the server on localhost
 const ui = readFileSync(join(import.meta.dirname, "window.html"));
@@ -1202,6 +1220,8 @@ const server = createServer(async (req, res) => {
 async function main() {
     // The site of this PC: the one origin a window here takes a handed handler from.
     set("build", { name: config.build, since: config.since, type: config.type, site });
+    watchStep();
+    setInterval(watchStep, 5000);
     set("seats", config.seats.map(({ seat, role }) => ({ seat, role })));
     for (const [key, log] of Object.entries(config.logs)) {
         if (log.path && existsSync(dirname(log.path))) {
