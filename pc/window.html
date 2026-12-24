@@ -202,6 +202,9 @@ if (view === 'w') {
   addEventListener('keydown', (e) => { if (e.altKey && e.shiftKey && e.code === 'KeyC' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); openHand(); } });
   document.body.append(pre, keys, hand, form, msg);
   let kind = '', wide = 80;
+  // Opened by the Helm at its hand-over: the form opens when the worker is known, and waits for the user to press it.
+  let wantHand = location.hash === '#hand';
+  if (wantHand) history.replaceState(null, '', location.pathname);
   const fit = () => { if (kind === 'tmux') pre.style.fontSize = Math.min(14, Math.max(8, (pre.clientWidth - 30) / (wide * 0.603))) + 'px'; };
   addEventListener('resize', fit);
   screen = (lines) => {
@@ -222,6 +225,7 @@ if (view === 'w') {
         ...(kind === 'tmux' ? [['Esc', 'Escape'], ['↑', 'Up'], ['↓', 'Down'], ['Tab', 'Tab'], ['Enter', 'Enter'], ['1', '1'], ['2', '2'], ['3', '3']].map(([label, key]) => el('button', { type: 'button', class: 'tiny', 'aria-label': 'Key ' + key, onclick: () => type({ key }) }, label)) : []),
         kind === 'tmux' ? el('button', { type: 'button', class: 'tiny', 'data-key': 'Alt⇧C', title: 'Clear this seat and hand it a handler file', onclick: openHand }, 'Clear and hand over') : null, el('span', { class: 'grow' }), el('small', {}, 'Closing this window does not stop the worker.'));
     }
+    if (wantHand && kind) { wantHand = false; openHand(); }
   };
   field.focus();
 } else if (view === 'log') {
@@ -253,6 +257,10 @@ if (view === 'w') {
 } else {
   const main = el('main'), note = el('p', { id: 'msg', role: 'status' });
   document.body.append(main, note);
+  // Opened by the Helm at the Start of a seat: its button is marked and has the focus; the user presses it.
+  const startOf = /^#start=(.*)$/.exec(location.hash);
+  let wantStart = startOf ? decodeURIComponent(startOf[1]) : null;
+  if (startOf) history.replaceState(null, '', '/');
   const begin = async (seat) => {
     note.className = ''; note.textContent = 'Starting ' + seat + '…';
     try { const { started } = await post('start', { worker: seat }); note.className = 'good'; note.textContent = started ? seat + ' started. Its light comes on when its Claude is up.' : seat + ' has a window already: Claude may have ended in it.'; }
@@ -262,9 +270,11 @@ if (view === 'w') {
     const site = things.get('site'), by = Object.entries(things.get('tokens')?.by ?? {}).sort(([, a], [, b]) => b.fresh + b.out - a.fresh - a.out);
     $('#state').textContent = site?.on ? 'connected to ' + site.account : 'not connected to the site';
     main.replaceChildren(el('h1', {}, 'Workers'), ...of('worker:').map((w) => el('div', { class: 'row ' + w.role + ' ' + cls(w) }, el('span', { class: 'light' }), el('span', {}, el('a', { href: '/w/' + encodeURIComponent(w.worker) }, w.worker), ' ', word(w) === 'working' ? w.act : w.task ? 'last: ' + w.task : ''), el('small', {}, word(w)))),
-      ...(things.get('seats') ?? []).filter(({ seat }) => !things.has('worker:' + seat)).map(({ seat, role }) => el('div', { class: 'row ' + role }, el('span', { class: 'light' }), el('span', {}, seat, ' ', el('small', {}, 'not running')), el('button', { type: 'button', class: 'tiny', onclick: () => begin(seat) }, 'Start'))),
+      ...(things.get('seats') ?? []).filter(({ seat }) => !things.has('worker:' + seat)).map(({ seat, role }) => el('div', { class: 'row ' + role }, el('span', { class: 'light' }), el('span', {}, seat, ' ', el('small', {}, 'not running')), el('button', { type: 'button', class: 'tiny' + (seat === wantStart ? ' accent' : ''), 'data-seat': seat, onclick: () => begin(seat) }, 'Start'))),
       el('h1', {}, 'Logs'), ...[...things].filter(([k]) => k.startsWith('signal:')).map(([k, s]) => el('div', { class: 'row' }, el('a', { href: '/log/' + k.slice(7) }, s.label), el('span', {}, String(s.n)), s.fresh ? el('small', { class: 'warn' }, s.fresh + ' new') : null)),
       el('h1', {}, 'Tokens'), el('table', {}, el('tr', {}, ...['Worker', 'New in', 'Out', 'Total', 'Re-read'].map((t) => el('th', {}, t))), ...by.map(([n, t]) => el('tr', { class: t.role }, ...[n, num(t.fresh), num(t.out), num(t.fresh + t.out), num(t.reread)].map((c) => el('td', {}, c))))));
+    const want = wantStart && [...main.querySelectorAll('button[data-seat]')].find((b) => b.dataset.seat === wantStart);
+    if (want) { wantStart = null; want.focus(); }
   };
 }
 const stream = new EventSource('/api/stream' + (view === 'w' ? '?worker=' + encodeURIComponent(arg) : ''));
