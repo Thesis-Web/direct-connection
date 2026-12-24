@@ -11,7 +11,7 @@ const local = readFileSync(join(root, "pc/window.html"), "utf8");
 const script = page.slice(page.indexOf("<script>"));
 
 test("the page is light: one file, under 60 kB, nothing fetched from elsewhere", () => {
-  assert.ok(Buffer.byteLength(page) < 70_000); // 12-23 23:4x: was 60 kB; the panels now edit a handler part by part (his words), still one file
+  assert.ok(Buffer.byteLength(page) < 70_000); // 12-23 23:4x: was 60 kB; the panels now edit a handler (12-24: line by line, with notes on a line; his words), still one file
   assert.doesNotMatch(page, /<script[^>]+src=|<link[^>]+href=|@import|https?:\/\/(?!localhost|github\.com)/);
 });
 
@@ -313,27 +313,67 @@ test("Keel's Logins and levels is a box of this page built as Arch's, serving Ke
 // OWNER WORDS 12-23 23:11: "the keel panels... I should be able to edit just like arch? no/yes? line by line I should be
 // able to edit handles"; 23:27: "the ask was to update the reader to an editor for the handlers.. not move the handlers
 // off keel"; 23:3x: "we can already edit and build new handlers in keel, I am just asking for the ability to do it like
-// arch in the page line by line"; and his rule: "workers cannot edit thier own handlers. only humans or orch can edit
-// them. workers don't have the permission under their sign in". So: each part of a handler in a panel (B1, B2 ...) is
-// edited in its place, as a line is in Arch, and saved where the handler is kept already (Arch's own call, which
-// refuses a level that may not change handlers). What is edited is the handler as written, never the filled copy.
-test("a panel edits its handler part by part, in place, and saves it where it is kept: only for a sign-in that may change handlers", () => {
+// arch in the page line by line"; his rule: "workers cannot edit thier own handlers. only humans or orch can edit
+// them. workers don't have the permission under their sign in"; and 12-24 07:26: "I am just asking for a line editor in
+// the stack? it's basically the same editor that [Arch] uses but desined for keel not Arch... so I can edit a handler
+// file if needed, save it, add a note or an update to that line".
+// Mended 12-24: this test held "part by part" (B1, B2 ..., a heading with its lines in one box), which was my reading
+// of 12-23 and short of his words: he asked for LINE by line. Each line of a handler is shown with its number, marked
+// by a click or ↑ ↓, and edited in its place (E), as a line is in Arch; it is saved where the handler is kept already
+// (Arch's own call, which refuses a level that may not change handlers). What is edited is the line as written, never
+// the filled copy.
+test("a panel edits its handler line by line, in place, and saves it where it is kept: only for a sign-in that may change handlers", () => {
   assert.match(script, /canEdit = !!got\.can/, "Arch says whether this sign-in may change handlers");
-  const edit = script.slice(script.indexOf("// ---- A panel edits its handler"), script.indexOf("function mark(pane, i)"));
+  const edit = script.slice(script.indexOf("// ---- A panel edits its handler"), script.indexOf("// ---- Notes on a line of a handler"));
   assert.ok(edit.length > 0, "the editor");
+  assert.match(edit, /function editLine\(pane, ln\)/, "one line is edited");
+  assert.doesNotMatch(script, /editPart/, "no longer a whole part in one box");
   assert.match(edit, /send\('\/api\/handlersave', \{ stack: archStack\.id, rev: handRev, key: pane\.role, text: /, "saved by Arch's own call, with the revision read");
   assert.match(edit, /\.text\b/, "the handler as written is edited");
   assert.doesNotMatch(edit, /\.filled/, "never the filled copy: its <places> would be lost");
   assert.match(edit, /el\('textarea'/);
   assert.match(edit, /e\.key === 'Escape'/, "Esc leaves without saving");
-  assert.match(edit, /\(e\.ctrlKey \|\| e\.metaKey\) && e\.key === 'Enter'/, "Ctrl Enter saves");
+  assert.match(edit, /\(e\.ctrlKey \|\| e\.metaKey\) && \(e\.key === 'Enter' \|\| e\.key\.toLowerCase\(\) === 's'\)/, "Ctrl Enter saves, and Ctrl S as in Arch's line editor");
   assert.match(edit, /toast\(error\.message\)/, "what Arch refuses is said");
+  assert.match(edit, /Return starts a new line/, "the box says what Return does, as Arch's does");
   const fill = script.slice(script.indexOf("function fill(pane)"), script.indexOf("// ---- A panel edits its handler"));
-  assert.match(fill, /canEdit \? el\('button', \{ type: 'button', class: 'tiny', 'data-key': 'E'/, "Edit is on the part, with its key, only when the sign-in may");
+  assert.match(fill, /'data-ln': /, "each line is shown with its number");
+  assert.match(fill, /canEdit \? el\('button', \{ type: 'button', class: 'tiny', 'data-key': 'E'/, "Edit is on the part of the marked line, with its key, only when the sign-in may");
+  assert.match(page, /\[data-ln\]::before \{[^}]*content: attr\(data-ln\)/, "the number of a line stands before it");
   assert.match(script, /if \(pane\.editing\) return;/, "a panel being edited is not drawn over by the next reading");
   const handler = script.slice(script.indexOf("addEventListener('keydown'"));
-  assert.match(handler, /e: \(\) => editPart\(/, "E edits the marked part");
-  assert.ok(script.includes("['E', 'Edit the marked part of the handler"), "the key is in the Menu's list");
+  assert.match(handler, /e: \(\) => editLine\(/, "E edits the marked line");
+  assert.match(handler, /ArrowDown: \(\) => stepLine\(1\), [^\n]*ArrowUp: \(\) => stepLine\(-1\)/, "↑ ↓ go line by line");
+  assert.match(handler, /j: \(\) => step\(1\), k: \(\) => step\(-1\)/, "J K go part by part");
+  assert.ok(script.includes("['↑ ↓', 'Next and previous line']"), "the keys of the lines are in the Menu's list");
+  assert.ok(script.includes("['E', 'Edit the marked line of the handler"), "the key is in the Menu's list");
+});
+
+// OWNER WORDS 12-24 07:26: "... save it, add a note or an update to that line"; 12-23 23:11: "or even save providense..
+// (as in this is correct and it doens't mean this or that) as providense or prior state or updated state". BOT WORDS: a
+// note on a line of a handler is kept where the handler is kept (Arch, build 60: the calls handlernote and
+// handlernotestatus) and is built as a ruling is on a line of a stack: its status, its number, its words, why, when and
+// who; an update is a new note that replaces the one before, which stays. It is written by a sign-in that may change
+// handlers, and read by every sign-in the handler is sent to. With an Arch that keeps no such notes yet, the page
+// shows none and offers none.
+test("a line of a handler carries notes, built as Arch's rulings: written from the panel, an update replaces the note before it, a status is changed, nothing is lost", () => {
+  const notes = script.slice(script.indexOf("// ---- Notes on a line of a handler"), script.indexOf("function mark(pane, i)"));
+  assert.ok(notes.length > 0, "the notes");
+  assert.match(notes, /send\('\/api\/handlernote', \{ stack: archStack\.id, rev: handRev, key: pane\.role, ln, line: /, "written by Arch's own call, on the line as it was read");
+  assert.match(notes, /send\('\/api\/handlernotestatus', \{ stack: archStack\.id, rev: handRev, key: /, "a status is changed by Arch's own call");
+  for (const words of ["'The note'", "'Why", "'Status'", "'Replaces", "'Replaced by'", "'Change the status'", "never put an expected output in it"]) assert.ok(notes.includes(words), words);
+  assert.match(notes, /\['current', 'proposed', 'archived', 'historical'\]/, "the statuses a note is written with, as in Arch");
+  assert.match(notes, /no longer in the handler/, "a note whose line is gone is still shown, with the words the line had");
+  assert.match(notes, /toast\(error\.message\)/, "what Arch refuses is said");
+  const fill = script.slice(script.indexOf("function fill(pane)"), script.indexOf("// ---- A panel edits its handler"));
+  assert.match(fill, /\.notes \?\? null/, "an Arch that sends no notes: none shown");
+  assert.match(fill, /canNote \? el\('button', \{ type: 'button', class: 'tiny', 'data-key': 'N'/, "+ Note is on the part of the marked line, with its key, only when the sign-in may and Arch keeps notes");
+  assert.match(page, /\.nstatus\.current \{[^}]*\}/, "a status looks as it does in Arch");
+  assert.match(page, /\.nentry\.superseded \.ntext \{ text-decoration: line-through; \}/);
+  const handler = script.slice(script.indexOf("addEventListener('keydown'"));
+  assert.match(handler, /n: \(\) => noteBox\(/, "N writes a note on the marked line");
+  assert.ok(script.includes("['N', 'Write a note on the marked line"), "the key is in the Menu's list");
+  assert.match(fn("drawPanes"), /pane\.noted !== noted/, "a note written elsewhere is shown at the next reading");
 });
 
 // His 22:2x words: "connect this pc is everywhere... good.... but it doesn't know it's already connected bad".
