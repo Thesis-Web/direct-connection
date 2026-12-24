@@ -288,8 +288,8 @@ test("the layout is kept for the account: another browser of the account reads i
 test("a layout that is not one is refused, and nothing else is kept with it", async (t) => {
   const { at, signIn } = await site(t);
   const { cookie } = await signIn();
-  for (const bad of [{ slots: Array(9).fill("judge") }, { slots: [7] }, { slots: ["x".repeat(41)] }, { slots: ["a\nb"] }, { slots: "judge" }, { archTab: "yes" }])
+  for (const bad of [{ slots: Array(9).fill("judge") }, { slots: [7] }, { slots: ["x".repeat(41)] }, { slots: ["a\nb"] }, { slots: "judge" }, { archTab: "yes" }, { helmTab: 1 }])
     assert.equal((await layout(at, cookie, bad)).status, 400, JSON.stringify(bad));
-  assert.equal((await layout(at, cookie, { slots: ["judge"], archTab: true, screen: "SECRET" })).status, 200);
-  assert.deepEqual((await layout(at, cookie)).json, { layout: { slots: ["judge"], archTab: true } });
+  assert.equal((await layout(at, cookie, { slots: ["judge"], archTab: true, helmTab: false, screen: "SECRET" })).status, 200);
+  assert.deepEqual((await layout(at, cookie)).json, { layout: { slots: ["judge"], archTab: true, helmTab: false } });
 });

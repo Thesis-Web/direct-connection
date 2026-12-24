@@ -40,7 +40,7 @@ test("the layout is kept on the site for the account, the browser's copy the fal
 
 test("no sign-in is kept in the browser", () => {
   const kept = [...script.matchAll(/mem\.set\('([^']+)'/g)].map(([, name]) => name);
-  assert.deepEqual([...new Set(kept)].sort(), ["archTab", "slots", "verdicts"]);
+  assert.deepEqual([...new Set(kept)].sort(), ["archTab", "helmTab", "slots", "verdicts"]);
   assert.doesNotMatch(script, /sessionStorage|document\.cookie|localStorage\.setItem\((?!'keel-' \+ k)/);
 });
 
@@ -64,6 +64,29 @@ test("it looks as Arch looks: its colours, its brand, four panes abreast", () =>
 test("the three ghost tabs are there, and the one to Arch can be turned off", () => {
   for (const id of ["archTab", "gitTab", "moreTab"]) assert.match(page, new RegExp(`class="gtab" id="${id}"`));
   assert.match(script, /\$\('#archTab'\)\.hidden = mem\.get\('archTab', true\) === false/);
+});
+
+// OWNER WORDS (exnulla site todo's.txt, 12-23): "GHOST TAB FROM THE BOTTOM OF THE PAGE TO BRING UP A COMMAND CENTER";
+// (12-20) the apps plug in or not, "THIS IS A USER SETTING". BOT WORDS: the tab sits on the bottom edge beside More handlers,
+// Alt Shift H; the Helm's own page is shown in a frame that slides up; Esc in it (its message) or Down puts it down.
+test("the Helm's ghost tab on the bottom edge: Alt Shift H brings the Helm up over the page, it goes down by its message", () => {
+  assert.match(page, /<button class="gtab" id="helmTab" type="button" aria-expanded="false"><span>Helm<\/span><kbd>Alt ⇧H<\/kbd><\/button>/);
+  assert.match(page, /#helmTab \{ bottom: 0;/);
+  assert.match(page, /#helm \{ position: fixed;[^}]*transform: translateY\(101%\)/);
+  assert.match(page, /#helm\.up \{ transform: none;/);
+  assert.match(script, /src: '\/helm\/'/);
+  assert.match(script, /e\.origin === location\.origin && e\.data\?\.helm === 'down'/);
+  assert.match(script, /KeyH: toggleHelm/);
+  assert.match(script, /\['Alt ⇧H', 'The Helm'\]/);
+  assert.match(script, /\$\('#helmTab'\)\.onclick = toggleHelm;/);
+});
+
+test("the Helm is plugged in or not by a setting kept for the account; on a phone it is in the Menu", () => {
+  assert.match(script, /\$\('#helmTab'\)\.hidden = mem\.get\('helmTab', true\) === false/);
+  assert.match(script, /'Plug in the Helm: its tab on the bottom edge'/);
+  assert.match(script, /helmTab: mem\.get\('helmTab', true\) !== false/);
+  assert.match(script, /typeof got\.layout\.helmTab === 'boolean'/);
+  assert.match(script, /mem\.get\('helmTab', true\) !== false \? el\('button', \{ type: 'button', onclick: toggleHelm \}, 'Helm'\)/);
 });
 
 test("on a phone the header keeps its buttons: the revision, the words of the PC and the brand's name give way", () => {
