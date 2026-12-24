@@ -5,7 +5,7 @@
 //
 // Each CLI: run, the names its command goes by; logs, where it writes them (under the home); read, how they are read;
 // whole, whether a file is read whole (rewritten each time) or a line at a time (appended to); clear, the words that
-// start it afresh in its window. The config of a PC adds its own CLIs or changes one: "clis": { "name": { ... } }.
+// start it afresh in its window; start, the command that opens it (else its first name; "{model}" is the seat's model). The config of a PC adds its own CLIs or changes one: "clis": { "name": { ... } }.
 // DeepSeek and Kimi also run inside other CLIs (Claude Code, opencode, aider) by their APIs: those count them.
 import { basename } from "node:path";
 
@@ -18,7 +18,7 @@ export const CLIS = {
   cursor: { name: "Cursor", run: ["cursor-agent"], read: null, clear: "/clear" },
   grok: { name: "Grok", run: ["grok"], read: null, clear: "/clear" },
   kimi: { name: "Kimi", run: ["kimi"], read: null, clear: "/clear" },
-  ollama: { name: "Ollama", run: ["ollama"], read: null, clear: "/clear" },
+  ollama: { name: "Ollama", run: ["ollama"], read: null, clear: "/clear", start: ["ollama", "run", "{model}"] },
   aider: { name: "aider", run: ["aider"], read: null, clear: "/clear" },
 };
 

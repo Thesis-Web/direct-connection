@@ -20,7 +20,7 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { connect as dial } from "node:net";
 import { createServer } from "node:http";
-import { clear, start } from "./seat.mjs";
+import { clear, clearOther, start } from "./seat.mjs";
 import { codeOf, unpack, versionOf } from "./version.mjs";
 import { createHash } from "node:crypto";
 import { cliOfProcess, clisOf, readLine, readWhole, sumOf } from "./clis.mjs";
@@ -1047,10 +1047,16 @@ const posts = {
   },
   // Clearing a seat and starting one type at the machine: the switch of the
   // prompts holds them too, and only a seat of this build is reached.
-  clear: async ({ worker, handler }) => seatOf(worker) && clear(String(worker), handler, homedir()),
+  clear: async ({ worker, handler }) => {
+    const own = seatOf(worker);
+    if (!own.cli || own.cli === "claude") return clear(String(worker), handler, homedir());
+    return clearOther(own.seat, handler, { from: homedir(), words: clis[own.cli]?.clear ?? "/clear", busy: things.get(`worker:${own.seat}`)?.status === "busy" });
+  },
+  // A seat of another CLI starts with its own command: the seat's, else its CLI's ("{model}" is the seat's model).
   start: async ({ worker }) => {
-    const { model, effort } = seatOf(worker);
-    return start(String(worker), { command: config.start, model, effort });
+    const { model, effort, cli, start: command } = seatOf(worker);
+    if (!cli || cli === "claude") return start(String(worker), { command: config.start, model, effort });
+    return start(String(worker), { command: command ?? clis[cli]?.start ?? [clis[cli]?.run?.[0] ?? cli], model, claude: false });
   },
   who: ({ code }) => ask("who", { code }),
   pair: async ({ code }) => {

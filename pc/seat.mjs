@@ -179,13 +179,32 @@ export async function clear(seat, file, from = process.cwd()) {
   if (!seen) throw new Refused(`typed into ${seat}, but its screen does not show the handler line`, 4);
   return { said: `${seat} cleared at ${clock()} and pointed at ${handler}` };
 }
-// Opens a seat's Claude in a tmux session of its name; one that is there is left be.
-export async function start(seat, { command = ["claude", "--name", "{seat}"], model, effort, cwd = homedir() } = {}) {
+// Clears a seat of another CLI than Claude Code with its own words to start afresh (Codex: /new), then hands it the same
+// one line. Its box is not read as Claude's is: it is refused while it is in a turn, as its log or its screen says.
+export async function clearOther(seat, file, { from = process.cwd(), words = "/clear", busy = false } = {}) {
+  const handler = handlerAt(file, from);
+  await reachable(seat);
+  if (busy) throw new Refused(`${seat} is in the middle of a turn. Try again when it is idle.`, 3);
+  const send = (...keys) => tmux("send-keys", "-t", pane(seat), ...keys);
+  const line = `Read the file ${handler} whole and do what it says.`;
+  await send("-l", words);
+  await wait(300);
+  await send("Enter");
+  await wait(1500);
+  await send("-l", line);
+  await wait(300);
+  await send("Enter");
+  const seen = await until(seat, (_box, all) => all.map((one) => plain(one).trim()).join("").includes(basename(handler)), 8000);
+  if (!seen) throw new Refused(`typed into ${seat}, but its screen does not show the handler line`, 4);
+  return { said: `${seat} cleared at ${clock()} and pointed at ${handler}` };
+}
+// Opens a seat's Claude, or the command of its CLI, in a tmux session of its name; one that is there is left be.
+export async function start(seat, { command = ["claude", "--name", "{seat}"], model, effort, cwd = homedir(), claude = true } = {}) {
   if (typeof seat !== "string" || seat === "" || /[.:\x00-\x1f]/.test(seat)) throw new Refused("a seat is named by its tmux session, with no . or : in the name.");
   if (await has(seat)) return { started: false };
-  const argv = command.map((part) => String(part).replaceAll("{seat}", seat));
-  if (model && !argv.includes("--model")) argv.push("--model", model);
-  if (effort && !argv.includes("--effort")) argv.push("--effort", effort);
+  const argv = command.map((part) => String(part).replaceAll("{seat}", seat).replaceAll("{model}", model ?? ""));
+  if (claude && model && !argv.includes("--model")) argv.push("--model", model);
+  if (claude && effort && !argv.includes("--effort")) argv.push("--effort", effort);
   await tmux("new-session", "-d", "-s", seat, "-x", "200", "-y", "50", "-c", cwd, ...argv);
   for (const option of ["focus-events", "mouse"]) await tmux("set-option", "-t", `=${seat}`, option, "on").catch(() => undefined);
   return { started: true };
