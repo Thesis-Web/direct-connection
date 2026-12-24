@@ -53,6 +53,7 @@ form button { padding: 11px 16px; }
 #hand { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 10px; align-items: center; }
 #hand input { flex: 1; padding: 8px 10px; font: 13px ui-monospace, Consolas, monospace; }
 #hand small { white-space: nowrap; }
+#hand pre { flex: 1 1 100%; order: -1; max-height: 34vh; margin: 0 0 4px; padding: 8px 10px; overflow: auto; white-space: pre-wrap; font: 12px/1.45 ui-monospace, Consolas, monospace; }
 #msg:empty { display: none; }
 .row { display: flex; gap: 12px; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--line); color: #e0e6eb; font-size: 14px; overflow-wrap: anywhere; }
 .row > span:nth-child(2) { flex: 1; }
@@ -191,17 +192,38 @@ if (view === 'w') {
   // Clear and hand over: /clear, then one line that points at a handler file (pc/seat.mjs).
   const file = el('input', { placeholder: 'Handler file on this PC, as ~/keel-build/HANDLER.md', 'aria-label': 'Handler file', value: localStorage.getItem('dc-handler:' + arg) ?? '', onkeydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); closeHand(); } } });
   const handGo = el('button', { class: 'accent' }, 'Clear and hand over');
+  // A handler handed by a page of the site (the Helm, which read it from Arch): its name and text, shown here.
+  let given = null;
+  const givenText = el('pre', { hidden: true, tabindex: '0', 'aria-label': 'The handler handed to ' + arg }), handSay = el('small', {}, 'It types /clear, then: Read the file … whole and do what it says.');
   const hand = el('form', { id: 'hand', hidden: true, onsubmit: async (e) => {
     e.preventDefault();
-    const handler = file.value.trim();
-    if (!handler || handGo.disabled) return;
+    const handler = given ? '' : file.value.trim();
+    if ((!handler && !given) || handGo.disabled) return;
     handGo.disabled = true; msg.className = ''; msg.textContent = 'Clearing ' + arg + '…';
-    try { const { said } = await post('clear', { worker: arg, handler }); localStorage.setItem('dc-handler:' + arg, handler); msg.className = 'good'; msg.textContent = 'Done: ' + said; closeHand(); }
+    try { const { said } = await post('clear', { worker: arg, handler, ...(given ?? {}) }); if (!given) localStorage.setItem('dc-handler:' + arg, handler); msg.className = 'good'; msg.textContent = 'Done: ' + said; closeHand(); }
     catch (er) { msg.className = 'bad'; msg.textContent = 'Not cleared. ' + er.message; }
     handGo.disabled = false;
-  } }, el('small', {}, 'It types /clear, then: Read the file … whole and do what it says.'), file, handGo, el('button', { type: 'button', onclick: () => closeHand() }, 'Cancel'));
-  const openHand = () => { if (kind !== 'tmux') return; hand.hidden = false; file.focus(); file.select(); };
-  const closeHand = () => { hand.hidden = true; field.focus(); };
+  } }, givenText, handSay, file, handGo, el('button', { type: 'button', onclick: () => closeHand() }, 'Cancel'));
+  const openHand = () => {
+    if (kind !== 'tmux') return;
+    hand.hidden = false;
+    givenText.hidden = !given;
+    file.hidden = !!given;
+    givenText.textContent = given?.text ?? '';
+    handSay.textContent = given ? 'Handed by the site: ' + given.name + ' · ' + given.text.split('\n').length + ' lines. It types /clear, then points at it, kept in a file on this PC.' : 'It types /clear, then: Read the file … whole and do what it says.';
+    if (given) handGo.focus(); else { file.focus(); file.select(); }
+  };
+  const closeHand = () => { hand.hidden = true; given = null; field.focus(); };
+  // Only from the site of this PC; the window says it got it, so the page stops sending. Nothing is done until the user presses.
+  addEventListener('message', (e) => {
+    const h = e.data?.handler;
+    if (e.origin !== things.get('build')?.site || typeof h?.text !== 'string' || typeof h.name !== 'string') return;
+    e.source?.postMessage({ dc: 'got' }, e.origin);
+    if (given?.text === h.text && given.name === h.name && !hand.hidden) return;
+    given = { name: h.name.slice(0, 200), text: h.text };
+    wantHand = true;
+    paint();
+  });
   // Restart: "continue", to a worker stopped by a limit, a lost line or an error; shown while it is stopped.
   const restartGo = el('button', { type: 'button', class: 'tiny accent', hidden: true, 'data-key': 'Alt⇧R', title: 'Type continue into this stopped worker', onclick: async () => {
     if (restartGo.disabled) return;
@@ -224,8 +246,14 @@ if (view === 'w') {
   document.body.append(pre, keys, hand, form, msg);
   let kind = '', wide = 80;
   // Opened by the Helm at its hand-over: the form opens when the worker is known, and waits for the user to press it.
-  let wantHand = location.hash === '#hand', wantRestart = location.hash === '#restart', wantStop = location.hash === '#stop';
-  if (wantHand || wantRestart || wantStop) history.replaceState(null, '', location.pathname);
+  // A window already open is told by a change of its address.
+  let wantHand = false, wantRestart = false, wantStop = false;
+  const wants = () => {
+    wantHand = location.hash === '#hand'; wantRestart = location.hash === '#restart'; wantStop = location.hash === '#stop';
+    if (wantHand || wantRestart || wantStop) history.replaceState(null, '', location.pathname);
+  };
+  wants();
+  addEventListener('hashchange', () => { wants(); paint(); });
   const fit = () => { if (kind === 'tmux') pre.style.fontSize = Math.min(14, Math.max(8, (pre.clientWidth - 30) / (wide * 0.603))) + 'px'; };
   addEventListener('resize', fit);
   screen = (lines) => {

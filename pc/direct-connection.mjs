@@ -1079,6 +1079,17 @@ const ask = async (path, body) => {
   return got;
 };
 let asks = 0;
+function keepHandler(name, text) {
+  if (typeof text !== "string" || /[\x00\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)) throw new Error("A handler must be plain text.");
+  const plain = String(name ?? "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+|[.-]+$/g, "").slice(0, 80);
+  if (!plain) throw new Error("A handed handler has no name.");
+  const dir = join(home, "handlers");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = join(dir, `${plain}.md`);
+  writeFileSync(`${file}.next`, text, { mode: 0o600 });
+  renameSync(`${file}.next`, file);
+  return file;
+}
 function seatOf(worker) {
   if (!config.type) throw new Error("Prompts are turned off in the config of Direct Connection on this PC.");
   const own = config.seats.find(({ seat }) => seat === String(worker));
@@ -1107,8 +1118,11 @@ const posts = {
   },
   // Clearing a seat and starting one type at the machine: the switch of the
   // prompts holds them too, and only a seat of this build is reached.
-  clear: async ({ worker, handler }) => {
+  // A handler handed as text (by the Helm, read from Arch in the user's browser) is kept in a file here, for the user
+  // alone, and that file is handed with the same one line.
+  clear: async ({ worker, handler, name, text }) => {
     const own = seatOf(worker);
+    if (text !== undefined) handler = keepHandler(name, text);
     if (!own.cli || own.cli === "claude") return clear(String(worker), handler, homedir());
     return clearOther(own.seat, handler, { from: homedir(), words: clis[own.cli]?.clear ?? "/clear", busy: things.get(`worker:${own.seat}`)?.status === "busy" });
   },
@@ -1186,7 +1200,8 @@ const server = createServer(async (req, res) => {
 
 // ---- the start
 async function main() {
-    set("build", { name: config.build, since: config.since, type: config.type });
+    // The site of this PC: the one origin a window here takes a handed handler from.
+    set("build", { name: config.build, since: config.since, type: config.type, site });
     set("seats", config.seats.map(({ seat, role }) => ({ seat, role })));
     for (const [key, log] of Object.entries(config.logs)) {
         if (log.path && existsSync(dirname(log.path))) {
