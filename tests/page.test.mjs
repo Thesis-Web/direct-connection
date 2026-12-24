@@ -250,3 +250,15 @@ test("the window on the PC opens at the hand-over of a worker (#hand), or at the
   assert.equal((local.match(/post\('start'/g) ?? []).length, 1, "a seat is started only by its Start button");
   assert.equal((local.match(/post\('clear'/g) ?? []).length, 1, "a seat is cleared only by the hand-over form");
 });
+
+// The Helm hands a worker a handler read from Arch (owner 12-23: "THE ONE CLICK ACCESS TO THE WORKS WITH THE PROMPTS"). BOT
+// WORDS: the page that opened the window posts the handler to it, browser to this PC, until the window says it got it;
+// the window takes it only from the site of this PC, shows it, and clears the worker only when the user presses it. A
+// window already open is told by a change of its address too (#hand, #restart, #stop), not only when it loads.
+test("the window takes a handler handed by a page of the site of this PC, shows it, and hands it only when the user presses", () => {
+  assert.match(local, /addEventListener\('message', \(e\) => \{/);
+  assert.match(local, /e\.origin !== things\.get\('build'\)\?\.site/);
+  assert.match(local, /e\.source\?\.postMessage\(\{ dc: 'got' \}, e\.origin\)/);
+  assert.match(local, /post\('clear', \{ worker: arg, handler, \.\.\.\(given \?\? \{\}\) \}\)/);
+  assert.match(local, /addEventListener\('hashchange', /);
+});

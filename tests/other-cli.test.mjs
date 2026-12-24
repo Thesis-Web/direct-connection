@@ -6,7 +6,7 @@
 // These run against a tmux server of their own and stand-ins (tests/cli/): the seats of the machine are never touched.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import test, { after } from "node:test";
@@ -141,4 +141,43 @@ test("the window of a seat of Codex shows its screen and takes a prompt and a ke
   const earlier = await post("earlier", { worker: "cw" });
   assert.equal(earlier.status, 200, earlier.text);
   assert.ok(earlier.json.lines.some((line) => line.includes("SECRET-SCREEN-OF-CODEX")));
+});
+
+// The Helm (owner 12-23, "THE ONE CLICK ACCESS TO THE WORKS WITH THE PROMPTS") hands a worker a handler it read from Arch:
+// its text reaches the worker's window on this PC from the page, never through the site. BOT WORDS: the PC keeps it in a
+// file of its own (handlers/, for the user alone), named plainly, and hands that file with the same one line. The window
+// learns from the stream the site of this PC, the one origin it takes a handler from.
+test("a handler handed as text is kept in a file of this PC, named plainly, and handed with the same one line", async (t) => {
+  const port = await freePort();
+  const dir = folder();
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ site: "http://127.0.0.1:9/", port, type: true, seats: [{ seat: "ch", role: "builder", cli: "codex" }] }));
+  tmux("new-session", "-d", "-s", "ch", "-c", home, "-x", "120", "-y", "30", process.execPath, join(root, "tests", "cli", "codex.mjs"));
+  await run(t, "pc/direct-connection.mjs", [], { ...env, DIRECT_HOME: dir }, port);
+  const at = `http://localhost:${port}`;
+  const post = (path, body) => call(`${at}/api/${path}`, { method: "POST", body, headers: { origin: at } });
+  const stop = new AbortController();
+  const reader = (await fetch(`${at}/api/stream?worker=ch`, { signal: stop.signal })).body.getReader();
+  const first = await Promise.race([reader.read(), wait(5000).then(() => null)]);
+  stop.abort();
+  assert.ok(first && !first.done, "the stream answered");
+  assert.match(new TextDecoder().decode(first.value), /"build",\{[^}]*"site":"http:\/\/127\.0\.0\.1:9"/);
+  tmux("send-keys", "-t", "=ch:", "-l", "done");
+  tmux("send-keys", "-t", "=ch:", "Enter");
+  await wait(2000);
+  const text = "# The builder\nDo the work of Hello World, r7.\n";
+  const got = await post("clear", { worker: "ch", handler: "", name: "Hello World · builder", text });
+  assert.equal(got.status, 200, got.text);
+  const file = join(dir, "handlers", "Hello-World-builder.md");
+  assert.equal(readFileSync(file, "utf8"), text);
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  const handed = `› Read the file ${file} whole and do what it says.`;
+  for (let i = 0; i < 80 && !tmux("capture-pane", "-p", "-J", "-t", "=ch:").includes(handed); i += 1) await wait(100);
+  assert.ok(tmux("capture-pane", "-p", "-J", "-t", "=ch:").includes(handed), "it typed the line of the kept file");
+  // A name that would climb out of handlers/ is made plain; no name, or a text that is not text, is refused.
+  await wait(1500);
+  const climb = await post("clear", { worker: "ch", handler: "", name: "../../x", text });
+  assert.equal(climb.status, 200, climb.text);
+  assert.equal(readFileSync(join(dir, "handlers", "x.md"), "utf8"), text);
+  assert.match((await post("clear", { worker: "ch", handler: "", name: "../", text })).json.error, /no name/i);
+  assert.match((await post("clear", { worker: "ch", handler: "", name: "a", text: "a\u0000b" })).json.error, /plain text/i);
 });
