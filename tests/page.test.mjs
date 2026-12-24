@@ -86,7 +86,7 @@ test("the Helm's ghost tab on the bottom edge: Alt Shift H brings the Helm up ov
 // Setups open this page's own boxes by the address, #open=setup|projects|settings|connect: once the stacks are read after
 // the sign-in, and again when only the address changes (the Helm shown over this page); the Helm is put down first.
 test("the Helm's Setups open a box of Keel's page by the address, #open=, once, and put the Helm down first", () => {
-  assert.match(script, /const OPEN = \{ setup: \(\) => fullBox\(\), projects: \(\) => projectBox\(\), settings: \(\) => settingsBox\(\), connect: \(\) => connectBox\(\) \};/);
+  assert.match(script, /const OPEN = \{ setup: \(\) => fullBox\(\), logins: \(\) => loginsBox\(\), projects: \(\) => projectBox\(\), settings: \(\) => settingsBox\(\), connect: \(\) => connectBox\(\) \};/);
   const open = script.slice(script.indexOf("function openAsked()"), script.indexOf("addEventListener('hashchange', openAsked);"));
   assert.ok(open.length > 0, "openAsked, answered on a change of the address");
   assert.match(open, /if \(!what \|\| \$\('#main'\)\.hidden\) return;/);
@@ -281,10 +281,33 @@ test("one Menu as Arch's, the settings inside it: each thing explained, keys on 
   assert.doesNotMatch(page, /id="settings"/);
   assert.match(script, /const settingsBox = \(\) => menuBox\(\);/);
   const menu = script.slice(script.indexOf("function menuBox()"), script.indexOf("// The settings of the build stack are Keel's own page"));
-  for (const title of ["'Your PC · '", "'The build'", "'Projects'", "'Agents, levels and flows'", "'This page'", "'Go to'", "'Shortcuts'"]) assert.ok(menu.includes(title), title);
+  for (const title of ["'Your PC · '", "'The build'", "'Projects'", "'Logins and levels'", "'Flows'", "'This page'", "'Go to'", "'Shortcuts'"]) assert.ok(menu.includes(title), title);
   for (const words of ["'Show the Arch tab on the left'", "'Plug in the Helm: its tab on the bottom edge'", "Each one is also printed on its button"]) assert.ok(menu.includes(words), words);
   assert.ok((menu.match(/act\('[^']+', '\w'/g) ?? []).length >= 8 && (menu.match(/keyed\('\d'/g) ?? []).length === 3, "the buttons of the Menu name their keys");
   assert.match(script, /querySelectorAll\('\[data-key\]'\)/, "in a box a key presses the button that names it");
+});
+
+// OWNER WORDS 12-23 late (verbatim in ~/keel-panel/JOB-MENUS.md): "in keel we call them agents which is an over used
+// term IMO ... and in Arch we call them logins and levels? doesn't keel have agents that have logins and levels?";
+// "shouldn't Keels loging and levels card look like archs?? just serving Keel?". And 22:35, of a form: "I have no idea
+// what needs to be done what should be in this space or that? I mean yes an llm might fill it out and know, but a human
+// might also, and might not know". So: one name, Logins and levels; a box of this page built as Arch's (what it is, the
+// accent button, a card a login with its tags, its level and the handler it reads, Take access away), serving Keel by
+// Keel's own settings calls; every space of its forms says what goes there and why. (The Menu title 'Agents, levels and
+// flows' and the exact list of #open= were older bot wording: both tests above and below are mended for it.)
+test("Keel's Logins and levels is a box of this page built as Arch's, serving Keel: each login with its level and its handler, and forms that say what goes in each space", () => {
+  const menu = script.slice(script.indexOf("function menuBox()"), script.indexOf("// The settings of the build stack are Keel's own page"));
+  assert.doesNotMatch(menu, /agents, levels and flows/i, "one name on both sides: logins and levels");
+  assert.match(menu, /act\('Logins and levels', 'L', loginsBox\)/);
+  const logins = script.slice(script.indexOf("// ---- Logins and levels of Keel"), script.indexOf("function menuBox()"));
+  for (const path of ["'/keel/api/settings'", "'/keel/api/settings/signin'", "'/keel/api/settings/cancel'", "'/keel/api/settings/flow'"]) assert.ok(logins.includes(path), path);
+  for (const words of ["'Add a person or an agent'", "'Take access away'", "'Give access back'", "'access taken away'", "'Reset password or level'", "'Add a level'", "'LLM'", "'person'"])
+    assert.ok(logins.includes(words), words + " (Arch's words)");
+  assert.match(logins, /reads the handler /, "each login says the handler its level reads");
+  assert.match(logins, /const field = \(label, why, node\) =>/, "a space of a form: its name, what goes there and why, then the space");
+  assert.ok((logins.match(/field\('/g) ?? []).length >= 6, "every space of the two forms is explained");
+  assert.doesNotMatch(logins, /mem\.set|localStorage|console\./, "the password of an agent goes to Keel once and is not kept here");
+  assert.match(page, /\.result \{[^}]*border: 1px solid/, "a card a login, as in Arch's box");
 });
 
 // His 22:2x words: "connect this pc is everywhere... good.... but it doesn't know it's already connected bad".
