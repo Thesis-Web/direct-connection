@@ -10,8 +10,11 @@ const page = readFileSync(join(root, "web/keel.html"), "utf8");
 const local = readFileSync(join(root, "pc/window.html"), "utf8");
 const script = page.slice(page.indexOf("<script>"));
 
-test("the page is light: one file, under 60 kB, nothing fetched from elsewhere", () => {
-  assert.ok(Buffer.byteLength(page) < 70_000); // 12-23 23:4x: was 60 kB; the panels now edit a handler (12-24: line by line, with notes on a line; his words), still one file
+// OWNER WORDS 12-23: "the page is light, no live stream on it". The number is BOT WORDS: 60 kB at first, 70 kB on 12-23
+// (the panels edit a handler), 75 kB on 12-24 (line by line, with notes on a line: both his words). The page holds no
+// unused code; it stays one file, nothing fetched.
+test("the page is light: one file, under 75 kB, nothing fetched from elsewhere", () => {
+  assert.ok(Buffer.byteLength(page) < 75_000);
   assert.doesNotMatch(page, /<script[^>]+src=|<link[^>]+href=|@import|https?:\/\/(?!localhost|github\.com)/);
 });
 
