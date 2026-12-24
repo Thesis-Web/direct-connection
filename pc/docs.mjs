@@ -108,6 +108,26 @@ export function readRepo(repo, docs = {}) {
   return { sheets, contra, commits };
 }
 
+// What the Helm hands (e4): Keel's turns and its flags and nudges, read in the user's browser with the one sign-in.
+const str = (x, n) => typeof x === "string" && x.length <= n;
+const time = (x) => typeof x === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(x);
+export function cleanHanded({ turns, said } = {}) {
+  if (!Array.isArray(turns) || turns.length > 1000) throw new Error("Hand the turns as a list.");
+  const sheets = turns.map((s) => {
+    if (!s || !Number.isInteger(s.turn) || s.turn < 1 || !str(s.block, 200) || !Array.isArray(s.tasks) || s.tasks.length > 200) throw new Error("A turn is { turn, block, tasks }.");
+    return { turn: s.turn, block: s.block, tasks: s.tasks.map((k) => {
+      if (!k || !str(k.role, 80) || !str(k.task, 300) || !(k.ticked === null || time(k.ticked)) || !(k.by === null || str(k.by, 80))) throw new Error("A task is { role, task, ticked, by }.");
+      return { role: k.role, task: k.task, ticked: k.ticked, by: k.by };
+    }) };
+  });
+  if (said === undefined || said === null) return { turns: sheets, said: null };
+  if (!Array.isArray(said) || said.length > 5000) throw new Error("Hand the flags as a list.");
+  return { turns: sheets, said: said.map((x) => {
+    if (!x || !["flag", "nudge"].includes(x.kind) || !str(x.from, 80) || !str(x.to, 80) || !str(x.text, 4000) || !time(x.at)) throw new Error("A flag is { kind, from, to, text, at }.");
+    return { n: Number(x.n) || 0, kind: x.kind, from: x.from, to: x.to, text: x.text, at: x.at };
+  }) };
+}
+
 // One line of the CI's note: the last that says passed or failed, else its last line.
 const ciWord = (note) => {
   const lines = String(note).split("\n").map((l) => l.trim()).filter(Boolean);
@@ -167,7 +187,7 @@ export function logsOf({ sheets = [], ledger = [], arch = null, commits = [], co
 
   const noArch = "No Arch in the config of this PC, or it did not answer: Arch is read with this PC's own reader login (config.arch).";
   const logs = [
-    log("run", "Run ledger", "Keel's turn check lists, as committed to the repo", runs.flatMap((r) => sheets.find((s) => s.turn === r.turn).tasks.map((t) => ({ run: r.id, lines: r.lines, at: t.ticked, who: t.by ?? "", what: `${t.role}: ${t.task}${t.ticked ? "" : " · not ticked"}` }))), "No turn check list in the repo yet (log/turns, written by Keel)."),
+    log("run", "Run ledger", "Keel's turn check lists: committed to the repo, or handed live by the Helm", runs.flatMap((r) => sheets.find((s) => s.turn === r.turn).tasks.map((t) => ({ run: r.id, lines: r.lines, at: t.ticked, who: t.by ?? "", what: `${t.role}: ${t.task}${t.ticked ? "" : " · not ticked"}` }))), "No turn check list in the repo yet (log/turns, written by Keel)."),
     log("tokens", "Token ledger", "the PC's ledger: a row a session each 5 minutes it moved", ledgerRows.filter((r) => r.calls > 0 || r.state === "you" || r.state === "stalled").map((r) => ({ lines: lineOf(r), at: r.at, to: r.to, who: r.worker, what: `${fmt(r.calls)} calls · ${fmt(r.reread)} re-read · ${fmt(r.cached)} cached · ${fmt(r.fresh)} fresh · ${fmt(r.out)} out · ${r.state}${times(r)}` })), "The PC's ledger has no row in this time yet."),
     log("verdicts", "Verdicts", arch?.revs ? `Arch · ${arch.stack}: every verdict, from its versions` : `Arch${arch ? ` · ${arch.stack}` : ""}: the standing verdicts (this login cannot read the history)`, verdicts.map(({ v, rev, ...r }) => r), arch ? "No verdict in Arch yet." : noArch),
     log("provenance", "Provenance", `Arch${arch ? ` · ${arch.stack}` : ""}: the entries on each line`, rows.flatMap((r) => provOf(r.id, r.prov)), arch ? "No provenance entry in Arch, or this login cannot read it." : noArch),

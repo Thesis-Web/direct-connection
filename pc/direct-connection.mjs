@@ -27,7 +27,7 @@ import { cliOfProcess, clisOf, readLine, readWhole, stoppedOf, sumOf } from "./c
 import { askLimits, createWatch, readProcs } from "./watch.mjs";
 import { keepLedger, ledgerRows } from "./ledger.mjs";
 import { readLedger } from "./ledger.mjs";
-import { logsOf, readRepo } from "./docs.mjs";
+import { cleanHanded, logsOf, readRepo } from "./docs.mjs";
 import { packOf, readDiffs, seal, sealKey } from "./pack.mjs";
 
 // --unit prints a systemd user unit that starts this with the PC (see the
@@ -1198,7 +1198,15 @@ const posts = {
     const first = repo.sheets.flatMap((s) => s.tasks.map((t) => t.ticked)).filter(Boolean).sort()[0];
     const back = new Date(now - 31 * 86_400_000).toISOString();
     const ledger = readLedger(home, first && first < back ? first : back, "9999-12-31T00:00:00Z");
-    return logsOf({ ...repo, ledger, arch: await archDocs(), said: null }, now.toISOString());
+    // Keel's live turns, handed by the Helm, stand over the ones committed to the repo.
+    const handed = kept("docs-handed.json", null);
+    const sheets = [...new Map([...repo.sheets, ...(handed?.turns ?? [])].map((s) => [s.turn, s])).values()];
+    return { ...logsOf({ ...repo, sheets, ledger, arch: await archDocs(), said: handed?.said ?? null }, now.toISOString()), site };
+  },
+  // What the Helm hands to the docs window (e4): Keel's turns and flags, kept here for the docs of this PC.
+  docshanded: (body) => {
+    keep("docs-handed.json", cleanHanded(body));
+    return {};
   },
   // The Audit pack of a run (e3): made and sealed here with this PC's seal key, saved by the docs window on this PC.
   pack: async ({ run }) => {

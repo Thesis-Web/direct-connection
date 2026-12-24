@@ -129,6 +129,33 @@ async function pack() {
     packing = false; $('pack').textContent = 'Audit pack'; $('pack').disabled = !$('run').value;
   }
 }
+// The Helm's part Docs opens this window with #pack=T12: the pack of that run is made once, the run then shown.
+// A run not here yet may come with what the Helm hands right after: the ask waits for it.
+let pending = '';
+function packAsked() {
+  const asked = new URLSearchParams(location.hash.slice(1)).get('pack') || pending;
+  if (!asked || !docs) return;
+  if (!docs.runs.some((r) => r.id === asked)) {
+    pending = asked;
+    $('filter').append(el('small', { class: 'bad' }, ' · No run ' + asked + ' on this PC yet.'));
+    return;
+  }
+  pending = '';
+  history.replaceState(null, '', '#run=' + encodeURIComponent(asked));
+  paint();
+  pack();
+}
+// Keel's turns and flags, read by the Helm with the one sign-in, handed by the site of this PC only; answered, kept here.
+let lastHanded = '';
+addEventListener('message', async (e) => {
+  const h = e.data?.docs;
+  if (e.origin !== docs?.site || !h || typeof h !== 'object') return;
+  e.source?.postMessage({ dc: 'got' }, e.origin);
+  const text = JSON.stringify(h);
+  if (text === lastHanded) return;
+  lastHanded = text;
+  try { await post('docshanded', h); await read(); } catch (er) { $('filter').append(el('small', { class: 'bad' }, ' · Not kept. ' + er.message)); }
+});
 async function read() {
   $('again').disabled = true;
   try {
@@ -138,6 +165,7 @@ async function read() {
     $('arch').hidden = !docs.link;
     if (docs.link) $('arch').href = docs.link;
     paint();
+    packAsked();
   } catch (e) {
     $('main').replaceChildren(el('p', { class: 'bad' }, 'Not read. ' + e.message));
   } finally {
@@ -150,7 +178,7 @@ $('line').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preven
 $('all').addEventListener('click', () => go('', ''));
 $('pack').addEventListener('click', pack);
 $('again').addEventListener('click', read);
-addEventListener('hashchange', paint);
+addEventListener('hashchange', () => { paint(); packAsked(); });
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
