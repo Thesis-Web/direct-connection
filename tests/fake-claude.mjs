@@ -6,6 +6,9 @@
 // A prompt "work" makes it busy for a minute ("esc to interrupt" on the screen,
 // unless --quiet, as a narrow window cuts it off); "ask" opens a question;
 // "/clear" empties what it shows.
+// It also writes the log of its session as Claude Code does (~/.claude/projects/<--project, else -fake>/<session>.jsonl): each prompt, and
+// an answer; "limit", "limit-past", "offline" and "refused" are answered by the error entries Claude Code writes when it
+// stops (their shapes as read in the logs on this hub, 12-23), and "sub-limit" by such an entry of a subagent.
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -21,6 +24,27 @@ writeFileSync(join(homedir(), `args-${name}.json`), JSON.stringify(args));
 let shown = ["Welcome to the fake of Claude Code"], box = "", busy = null, asking = false;
 const record = () =>
   writeFileSync(join(sessions, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: `fake-${process.pid}`, status: busy ? "busy" : "idle" }));
+const project = join(homedir(), ".claude", "projects", args.includes("--project") ? args[args.indexOf("--project") + 1] : "-fake");
+mkdirSync(project, { recursive: true });
+let n = 0;
+const log = (entry) => appendFileSync(join(project, `fake-${process.pid}.jsonl`), JSON.stringify({ isSidechain: false, sessionId: `fake-${process.pid}`, timestamp: new Date().toISOString(), ...entry }) + "\n");
+const secs = (ms) => Math.floor((Date.now() + ms) / 1000);
+const errors = {
+  limit: { error: "rate_limit", apiError: "usage_limit_reached", apiErrorStatus: 429, apiErrorParams: { rate_limit_info: { status: "rejected", resetsAt: secs(3_600_000), rateLimitType: "five_hour" } } },
+  "limit-past": { error: "rate_limit", apiError: "usage_limit_reached", apiErrorStatus: 429, apiErrorParams: { rate_limit_info: { status: "rejected", resetsAt: secs(-120_000), rateLimitType: "five_hour" } } },
+  offline: { error: "server_error", apiError: "connection_failed", apiErrorParams: { connection: "network", connection_code: "EAI_AGAIN" } },
+  refused: { error: "invalid_request", apiErrorStatus: 400 },
+  "sub-limit": { isSidechain: true, agentId: "a1", error: "rate_limit", apiError: "usage_limit_reached", apiErrorParams: { rate_limit_info: { resetsAt: secs(3_600_000) } } },
+};
+function answer(text) {
+  log({ type: "user", message: { role: "user", content: text } });
+  n += 1;
+  if (errors[text]) {
+    log({ type: "assistant", isApiErrorMessage: true, ...errors[text], message: { id: `msg-${n}`, model: "<synthetic>", role: "assistant", content: [{ type: "text", text: "API Error: SECRET-ERROR-TEXT" }], usage: { input_tokens: 0, output_tokens: 0 } } });
+  } else {
+    log({ type: "assistant", message: { id: `msg-${n}`, model: "claude-fake", role: "assistant", content: [{ type: "text", text: "Done." }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } } });
+  }
+}
 function draw() {
   const rule = "\x1b[37m" + "─".repeat(60) + "\x1b[39m";
   const lines = ["\x1b[1mClaude Code\x1b[22m v0 (fake)", ...shown];
@@ -33,6 +57,7 @@ function take(text) {
   appendFileSync(said, text + "\n");
   if (text === "/clear") shown = [];
   else shown.push("❯ " + text);
+  if (text !== "/clear") answer(text);
   if (text === "work") {
     busy = setTimeout(() => { busy = null; record(); draw(); }, 60_000);
     record();
