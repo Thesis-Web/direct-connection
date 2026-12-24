@@ -1144,25 +1144,27 @@ async function main() {
     });
     tickSoon();
     // The logs of the build so far, for the tokens of each worker, a file at a
-    // time so that the rest goes on; and then each as it grows.
-    const since = Date.parse(config.since);
-    const folders = !existsSync(transcripts) ? [] : readdirSync(transcripts).filter((name) => statSync(join(transcripts, name)).isDirectory());
-    for (const folder of folders) {
-        const at = join(transcripts, folder);
-        const files = readdirSync(at).filter((name) => {
-            return (name.endsWith(".jsonl") && statSync(join(at, name)).mtimeMs >= since);
-        });
-        if (files.length === 0)
-            continue;
-        for (const name of files) {
-            if (!liveOf(join(at, name)) && !(await named(join(at, name))))
-                continue;
-            readLog(join(at, name));
-            const live = liveOf(join(at, name));
-            if (live)
-                putSeat(live);
-            await new Promise((done) => setImmediate(done));
-        }
+    // time so that the rest goes on; and then each as it grows. Every folder is
+    // watched, also one with no log yet, and one Claude Code makes later (at the
+    // first prompt of a seat begun in a new folder).
+    mkdirSync(transcripts, { recursive: true });
+    watch(transcripts, (_event, name) => {
+        const at = join(transcripts, name ?? "");
+        if (name && statSync(at, { throwIfNoEntry: false })?.isDirectory())
+            void readFolder(at);
+    });
+    for (const folder of readdirSync(transcripts)) {
+        if (statSync(join(transcripts, folder), { throwIfNoEntry: false })?.isDirectory())
+            await readFolder(join(transcripts, folder));
+    }
+    putTokens();
+}
+const folders = new Set();
+async function readFolder(at) {
+    if (folders.has(at))
+        return;
+    folders.add(at);
+    try {
         watch(at, (_event, name) => {
             if (!name?.endsWith(".jsonl"))
                 return;
@@ -1176,7 +1178,21 @@ async function main() {
             tokensSoon();
         });
     }
-    putTokens();
+    catch {
+        folders.delete(at); // gone meanwhile
+        return;
+    }
+    const since = Date.parse(config.since);
+    for (const name of readdirSync(at).filter((name) => name.endsWith(".jsonl") && (statSync(join(at, name), { throwIfNoEntry: false })?.mtimeMs ?? 0) >= since)) {
+        if (!liveOf(join(at, name)) && !(await named(join(at, name))))
+            continue;
+        readLog(join(at, name));
+        const live = liveOf(join(at, name));
+        if (live)
+            putSeat(live);
+        tokensSoon();
+        await new Promise((done) => setImmediate(done));
+    }
 }
 // Whether a log is of a seat of the build, by the name near its start.
 async function named(path) {
