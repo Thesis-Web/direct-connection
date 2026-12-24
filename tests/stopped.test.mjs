@@ -72,3 +72,37 @@ test("the log of a seat is read also when its folder had none at the start of th
   type("late", "hello");
   await last((one) => one.spent.late?.[2] === 15, "the tokens of a seat whose folder was made after");
 });
+
+test("a seat of Claude Code stopped by a limit, a lost line or an error: the tick says stopped and why in a word, never the text", async (t) => {
+  const { ticks, last } = await pcWith(t, { seats: [{ seat: "lim", role: "builder" }] }, [["lim", process.execPath, fake, "--name", "lim"]]);
+  await last((one) => worker(one, "lim"), "the seat shows");
+  type("lim", "hello");
+  let tick = await last((one) => worker(one, "lim")?.state === "idle" && one.spent.lim?.[2] === 15, "it answered");
+  assert.equal("why" in worker(tick, "lim"), false, "a worker that did not stop has no why");
+  type("lim", "limit");
+  tick = await last((one) => worker(one, "lim")?.state === "stopped", "stopped by a limit");
+  assert.equal(worker(tick, "lim").why, "limit");
+  assert.equal(worker(tick, "lim").again, null, "it starts again by itself only when the PC is set to");
+  type("lim", "hello");
+  tick = await last((one) => worker(one, "lim")?.state === "idle", "a prompt after it ends the stop");
+  assert.equal("why" in worker(tick, "lim"), false);
+  type("lim", "offline");
+  tick = await last((one) => worker(one, "lim")?.state === "stopped", "stopped by a lost line");
+  assert.equal(worker(tick, "lim").why, "lost the line");
+  type("lim", "refused");
+  tick = await last((one) => worker(one, "lim")?.why === "error", "stopped by another error");
+  type("lim", "sub-limit");
+  await last((one) => worker(one, "lim")?.state === "idle", "a subagent's limit is not the worker's stop");
+  assert.ok(!ticks.some((one) => JSON.stringify(one).includes("SECRET-ERROR-TEXT")), "no text of an error goes to the site");
+});
+
+test("a seat of Codex stopped by a limit reached: stopped, why limit; a new turn ends the stop", async (t) => {
+  const { ticks, last } = await pcWith(t, { seats: [{ seat: "cz", role: "judge", cli: "codex" }] }, [["cz", process.execPath, join(root, "tests", "cli", "codex.mjs")]]);
+  await last((one) => worker(one, "cz")?.state === "on", "Codex works");
+  type("cz", "limit");
+  const tick = await last((one) => worker(one, "cz")?.state === "stopped", "stopped by a limit reached");
+  assert.equal(worker(tick, "cz").why, "limit");
+  type("cz", "go");
+  await last((one) => worker(one, "cz")?.state === "on", "a new turn ends the stop");
+  assert.ok(!ticks.some((one) => JSON.stringify(one).includes("SECRET-SCREEN")), "no text of a screen goes to the site");
+});

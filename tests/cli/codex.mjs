@@ -15,7 +15,14 @@ write("turn_context", { model: "gpt-fake" });
 write("event_msg", { type: "task_started" });
 write("event_msg", { type: "token_count", info: { total_token_usage: { total_tokens: 1050 }, last_token_usage: { input_tokens: 1000, cached_input_tokens: 400, output_tokens: 50 } } });
 console.log("SECRET-SCREEN-OF-CODEX\n› ");
+// "limit": the token count of a turn stopped by a limit reached (as codex-rs writes it), then the turn done; "go": a new turn.
+const limits = { limit_id: "codex", primary: { used_percent: 100, window_minutes: 300, resets_at: Math.floor(Date.now() / 1000) + 3600 }, secondary: { used_percent: 10, window_minutes: 10080, resets_at: Math.floor(Date.now() / 1000) + 86400 }, rate_limit_reached_type: null };
 createInterface({ input: process.stdin }).on("line", (line) => {
   if (line.trim() === "done") write("event_msg", { type: "task_complete" });
+  if (line.trim() === "limit") {
+    write("event_msg", { type: "token_count", info: null, rate_limits: limits });
+    write("event_msg", { type: "task_complete" });
+  }
+  if (line.trim() === "go") write("event_msg", { type: "task_started" });
   console.log(`› ${line}`);
 });
