@@ -45,7 +45,8 @@ test("no sign-in is kept in the browser", () => {
 });
 
 test("every key is shown on its button, or in the list of keys", () => {
-  for (const key of ["S", "X", "⇧X", ",", "?", "W", "H"]) assert.ok(page.includes(`'data-key': '${key}'`) || page.includes(`data-key="${key}"`), key);
+  // Mended 12-23 23:0x: no Settings button of its own any more (owner: "I would think settings would be inside menu on keel"); , still opens them, in the Menu.
+  for (const key of ["S", "X", "⇧X", "?", "W", "H"]) assert.ok(page.includes(`'data-key': '${key}'`) || page.includes(`data-key="${key}"`), key);
   for (const tab of ["Alt<br>⇧A", "Alt<br>⇧G", "<kbd>M</kbd>"]) assert.ok(page.includes(tab), tab);
   const signals = [...script.matchAll(/\['(\w+)', '(\w+)', '([A-Z])'\]/g)];
   assert.deepEqual(signals.map(([, key]) => key), ["friction", "diff", "contra", "drift", "judgements", "verdicts", "requests", "questions"]);
@@ -270,4 +271,26 @@ test("a handler handed takes the whole width of the hand panel, above its words 
   assert.match(local, /#hand \{[^}]*flex-wrap: wrap/);
   assert.match(local, /#hand pre \{[^}]*flex: 1 1 100%/);
   assert.match(local, /#hand button \{[^}]*white-space: nowrap/);
+});
+
+// OWNER WORDS 12-23 22:35 (verbatim in ~/keel-panel/JOB-MENUS.md): "arch menu is the best we have... it has clear
+// instructions , shortcut keys, buttons, how to's"; "keel menu???? a joke after though, and you have a menu and a settings
+// button??"; "I would think settings would be inside menu on keel". So: one Menu, built as Arch's (a heading, what it is
+// and why, its buttons with their keys, the keys last), the settings inside it, no Settings button beside it.
+test("one Menu as Arch's, the settings inside it: each thing explained, keys on its buttons, no Settings button beside it", () => {
+  assert.doesNotMatch(page, /id="settings"/);
+  assert.match(script, /const settingsBox = \(\) => menuBox\(\);/);
+  const menu = script.slice(script.indexOf("function menuBox()"), script.indexOf("// The settings of the build stack are Keel's own page"));
+  for (const title of ["'Your PC · '", "'The build'", "'Projects'", "'Agents, levels and flows'", "'This page'", "'Go to'", "'Shortcuts'"]) assert.ok(menu.includes(title), title);
+  for (const words of ["'Show the Arch tab on the left'", "'Plug in the Helm: its tab on the bottom edge'", "Each one is also printed on its button"]) assert.ok(menu.includes(words), words);
+  assert.ok((menu.match(/act\('[^']+', '\w'/g) ?? []).length >= 8 && (menu.match(/keyed\('\d'/g) ?? []).length === 3, "the buttons of the Menu name their keys");
+  assert.match(script, /querySelectorAll\('\[data-key\]'\)/, "in a box a key presses the button that names it");
+});
+
+// His 22:2x words: "connect this pc is everywhere... good.... but it doesn't know it's already connected bad".
+test("Connect this PC knows the PC is connected: no download then; Disconnect and Connect another PC", () => {
+  assert.match(script, /function connectBox\(another = false\) \{\n  if \(!another && \(on \|\| paired\)\) return pcBox\(\);/);
+  const pc = script.slice(script.indexOf("const pcWords"), script.indexOf("function connectBox("));
+  assert.doesNotMatch(pc, /direct-connection\.tgz/);
+  for (const words of ["'Connect another PC'", "'Disconnect'", "'/direct/forget'", "--unit"]) assert.ok(pc.includes(words), words);
 });
