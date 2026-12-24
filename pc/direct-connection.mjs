@@ -26,6 +26,8 @@ import { createHash } from "node:crypto";
 import { cliOfProcess, clisOf, readLine, readWhole, stoppedOf, sumOf } from "./clis.mjs";
 import { askLimits, createWatch, readProcs } from "./watch.mjs";
 import { keepLedger, ledgerRows } from "./ledger.mjs";
+import { readLedger } from "./ledger.mjs";
+import { logsOf, readRepo } from "./docs.mjs";
 
 // --unit prints a systemd user unit that starts this with the PC (see the
 // README), with the paths of this node and this file, and the PATH of the shell
@@ -921,6 +923,21 @@ async function readArch() {
         // Arch did not answer: the last that was read stays, with its time.
     }
 }
+// The stack as the docs read it: its lines with their verdicts, provenance, rulings and friction, and its versions when
+// this login may read the history (else null: the standing verdicts are the log).
+async function archDocs() {
+    if (!config.arch) return null;
+    try {
+        if (archIn === null) await readArch();
+        if (archIn === null) return null;
+        const state = await archPost("state", { stack: archIn.id });
+        const revs = await archPost("history", { stack: archIn.id }).catch(() => null);
+        return { stack: config.arch.stack, link: `${String(config.arch.url).replace(/\/+$/, "")}/arch/#stack=${encodeURIComponent(archIn.id)}`, rows: state.rows ?? [], revs: Array.isArray(revs) ? revs : null };
+    }
+    catch {
+        return null;
+    }
+}
 // ---- renewing. A page of the account was loaded, and the site hands out another version than runs here. Run from
 // the package, the half takes the package of the site, checked against that version; run from git, it is never written
 // over and starts again on its own files. It starts again only when its files are not the code that runs.
@@ -1087,6 +1104,7 @@ function watchStep() {
 
 // ---- the server on localhost
 const ui = readFileSync(join(import.meta.dirname, "window.html"));
+const docsPage = readFileSync(join(import.meta.dirname, "docs.html"));
 const here = new Set([`localhost:${port}`, `127.0.0.1:${port}`]);
 const bodyOf = async (req) => {
   let text = "";
@@ -1171,6 +1189,16 @@ const posts = {
     if (!cli || cli === "claude") return start(String(worker), { command: config.start, model, effort });
     return start(String(worker), { command: command ?? clis[cli]?.start ?? [clis[cli]?.run?.[0] ?? cli], model, claude: false });
   },
+  // The one-click docs (e2): every log, built here from the ledger, the repo and Arch (this PC's reader login), for the
+  // docs window of this PC; nothing of it goes to the site.
+  docs: async () => {
+    const now = new Date();
+    const repo = config.repo ? readRepo(config.repo, config.docs) : { sheets: [], contra: [], commits: [] };
+    const first = repo.sheets.flatMap((s) => s.tasks.map((t) => t.ticked)).filter(Boolean).sort()[0];
+    const back = new Date(now - 31 * 86_400_000).toISOString();
+    const ledger = readLedger(home, first && first < back ? first : back, "9999-12-31T00:00:00Z");
+    return logsOf({ ...repo, ledger, arch: await archDocs(), said: null }, now.toISOString());
+  },
   who: ({ code }) => ask("who", { code }),
   pair: async ({ code }) => {
     key = await ask("pair", { code, pc: hostname() });
@@ -1219,7 +1247,7 @@ const server = createServer(async (req, res) => {
     "referrer-policy": "no-referrer",
     "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors 'none'",
   });
-  res.end(ui);
+  res.end(url.pathname === "/docs" ? docsPage : ui);
 });
 
 // ---- the start

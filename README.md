@@ -28,6 +28,18 @@ one row of numbers and names (when, who, its CLI, the spec line its worker was
 on, its calls, re-read, newly cached, fresh, out, its state and why), in
 `<home>/ledger/<day>.jsonl`. No text of a session is in it.
 
+The docs window (`http://localhost:8797/docs`, `pc/docs.mjs` and `pc/docs.html`)
+shows every log the companies ask for, built on the PC: the run ledger (the
+turn check lists Keel commits to the repo, `log/turns`), the token ledger,
+the verdicts, provenance, rulings, friction and versions of the stack (read
+from Arch with the PC's reader login), the contra log (`log/gap-and-contra-diff.md`),
+the questions, errors and stalls of the workers, the rework, the CI's result on
+each commit (git notes under `refs/notes/ci`), the commits, and the cost per
+passed line in tokens. Every row is keyed on its run (Keel's turn, `T12`) and
+its spec lines: a click on either shows it in every log, kept in the address
+(`/docs#run=T12`, `/docs#line=E5.8`). `"docs"` in the config moves those three
+places of the repo (`turns`, `contra`, `ci`). Nothing of it goes to the site.
+
 Screens, prompts and log texts never reach the site. The site tells a PC one
 thing, in the answer to its tick: the version to renew to. Verdicts and
 handlers are read by the page from Arch; they are not held here.
