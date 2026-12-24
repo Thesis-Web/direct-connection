@@ -6,11 +6,11 @@
 // never touched.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import test, { after } from "node:test";
-import { folder, freePort, root, run } from "./help.mjs";
+import { call, folder, freePort, root, run } from "./help.mjs";
 
 const home = folder();
 const env = { HOME: home, TMUX: "", TMUX_TMPDIR: home, XDG_RUNTIME_DIR: home };
@@ -105,4 +105,47 @@ test("a seat of Codex stopped by a limit reached: stopped, why limit; a new turn
   type("cz", "go");
   await last((one) => worker(one, "cz")?.state === "on", "a new turn ends the stop");
   assert.ok(!ticks.some((one) => JSON.stringify(one).includes("SECRET-SCREEN")), "no text of a screen goes to the site");
+});
+
+// Restart, by hand: the window of the worker on the PC types "continue" into a stopped worker (BOT WORDS: the word that
+// sends Claude Code and Codex on after a limit or a lost line). One that is not stopped is refused; no page of the web
+// can press it.
+const said = (seat) => (existsSync(join(home, `said-${seat}.txt`)) ? readFileSync(join(home, `said-${seat}.txt`), "utf8").trim().split("\n") : []);
+test("Restart by hand types continue into a stopped worker; one that is not stopped is refused", async (t) => {
+  const { last, at } = await pcWith(t, { seats: [{ seat: "rh", role: "builder" }] }, [["rh", process.execPath, fake, "--name", "rh"]]);
+  const post = (path, body, origin = at) => call(`${at}/api/${path}`, { method: "POST", body, headers: { origin } });
+  type("rh", "hello");
+  await last((one) => worker(one, "rh")?.state === "idle" && one.spent.rh?.[2] === 15, "it answered");
+  const early = await post("restart", { worker: "rh" });
+  assert.equal(early.status, 409);
+  assert.match(early.json.error, /not stopped/);
+  type("rh", "limit");
+  await last((one) => worker(one, "rh")?.state === "stopped", "stopped by a limit");
+  assert.equal((await post("restart", { worker: "rh" }, "https://exnulla.com")).status, 403);
+  const got = await post("restart", { worker: "rh" });
+  assert.equal(got.status, 200, got.text);
+  assert.deepEqual(said("rh"), ["hello", "limit", "continue"]);
+  await last((one) => worker(one, "rh")?.state === "idle", "it goes on after continue");
+});
+
+// Restart, on its own: "restart": "auto" in the config of the PC. A limit: when it resets, and a minute more; a lost
+// line: a minute after it, then 2, 4 ... up to 32 minutes while it fails, from 1 again after an answer (BOT WORDS). Another
+// error: never by itself, as starting again does not mend it. The tick says when ("again", ms).
+test("auto restart: continue when the limit resets, and after a lost line; never by itself after another error", async (t) => {
+  const { last } = await pcWith(t, { restart: "auto", seats: [{ seat: "ra", role: "builder" }] }, [["ra", process.execPath, fake, "--name", "ra"]]);
+  await last((one) => worker(one, "ra"), "the seat shows");
+  type("ra", "limit");
+  let tick = await last((one) => worker(one, "ra")?.state === "stopped", "stopped by a limit");
+  const hour = Date.now() + 3_600_000;
+  assert.ok(Math.abs(worker(tick, "ra").again - (hour + 60_000)) < 5_000, `again a minute after the limit resets: ${worker(tick, "ra").again}`);
+  type("ra", "offline");
+  tick = await last((one) => worker(one, "ra")?.why === "lost the line", "stopped by a lost line");
+  assert.ok(Math.abs(worker(tick, "ra").again - (Date.now() + 60_000)) < 5_000, `again a minute after a lost line: ${worker(tick, "ra").again}`);
+  type("ra", "refused");
+  tick = await last((one) => worker(one, "ra")?.why === "error", "stopped by another error");
+  assert.equal(worker(tick, "ra").again, null);
+  type("ra", "limit-past");
+  await last(() => said("ra").at(-1) === "continue", "continue typed when the limit has reset");
+  await last((one) => worker(one, "ra")?.state === "idle", "it goes on");
+  assert.deepEqual(said("ra"), ["limit", "offline", "refused", "limit-past", "continue"]);
 });
