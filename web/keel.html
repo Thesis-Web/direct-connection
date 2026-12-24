@@ -85,6 +85,8 @@ article { padding: 13px 15px 15px; border-top: 1px solid #293137; overflow-wrap:
 article:hover { background: #171e22; }
 article.active { background: color-mix(in srgb, var(--ink) 8%, var(--bg)); box-shadow: inset 3px 0 var(--ink); }
 article .flex { display: flex; align-items: center; gap: 6px; }
+article textarea { margin: 8px 0 6px; font: 12.5px/1.55 ui-monospace, Consolas, monospace; resize: vertical; }
+article .flex [data-key] { opacity: 0; } article:hover .flex [data-key], article.active .flex [data-key] { opacity: 1; }
 .ln { opacity: 0.7; }
 .line { font-size: 14px; line-height: 1.58; color: #e0e6eb; white-space: pre-wrap; margin: 6px 0 4px; }
 .line.head { font-weight: 650; color: #fff; margin-bottom: 0; }
@@ -218,7 +220,7 @@ const mem = {
 };
 // The sign-in of Keel, in memory only; a reload gets it back by a cookie no script can read.
 let token = null, account = '', tick = null, on = false, paired = false;
-let handlers = null, archStack = null, sheet = null, retry = 0;
+let handlers = null, canEdit = false, handRev = 0, archStack = null, sheet = null, retry = 0;
 // The project open here: the stack of Arch named in the address, as Arch keeps it (else the one the PC runs).
 let want = new URLSearchParams(location.hash.slice(1)).get('stack'), projects = [];
 // The Keel stacks of the account, kept by the site; one with no Arch stack is named by #keel=<its id> (part 2).
@@ -387,8 +389,11 @@ async function readArch() {
     archStack = keelStack ? stacks.find((s) => s.id === keelStack.arch) ?? null
       : stacks.find((s) => s.id === want) ?? stacks.find((s) => s.title === (tick?.build ?? 'Keel')) ?? null;
     keelStack ??= (archStack && keelStacks.find((k) => k.arch === archStack.id)) || null;
-    handlers = archStack ? (await send('/api/handlers', { stack: archStack.id })).list : null;
-  } catch { handlers = null; }
+    const got = archStack ? await send('/api/handlers', { stack: archStack.id }) : {};
+    handlers = got.list ?? null;
+    canEdit = !!got.can;
+    handRev = got.rev ?? 0;
+  } catch { handlers = null; canEdit = false; }
   draw();
 }
 
@@ -469,6 +474,7 @@ function drawPanes() {
     const w = workerOf(role), text = role ? handlers?.find((h) => h.key === role)?.filled ?? null : '';
     const why = !archIn ? 'in' : !archStack ? 'none' : handlers ? 'has' : 'off';
     pane.node.className = 'pane ' + role + ' ' + (w?.state ?? '') + (i === page ? ' visible' : '');
+    if (pane.editing) return;
     if (pane.role !== role || pane.text !== text || pane.why !== why) {
       // The same handler at a new revision of the stack (each title carries "· r<rev>", and the PC reads Arch every
       // 30 s): the pane keeps its scroll and its marked card, so it does not look like a refresh (owner 12-23 12:52).
@@ -507,7 +513,8 @@ function fill(pane) {
     ln += part.split('\n').length - 1;
     if (!part.trim()) continue;
     const head = /^#+ (.*)\n?/.exec(part), i = pane.cards.length;
-    const card = el('article', { onclick: () => mark(pane, i) }, el('div', { class: 'flex' }, el('span', { class: 'key' }, pane.role[0].toUpperCase() + (i + 1)), el('small', { class: 'ln' }, ':' + at)),
+    const card = el('article', { onclick: () => mark(pane, i) }, el('div', { class: 'flex' }, el('span', { class: 'key' }, pane.role[0].toUpperCase() + (i + 1)), el('small', { class: 'ln' }, ':' + at), el('span', { class: 'grow' }),
+      canEdit ? el('button', { type: 'button', class: 'tiny', 'data-key': 'E', title: 'Edit this part of the handler', onclick: (e) => { e.stopPropagation(); editPart(pane, i); } }, 'Edit') : null),
       head ? el('div', { class: 'line head' }, head[1]) : null, el('div', { class: 'line' }, ...rich((head ? part.slice(head[0].length) : part).trim())));
     card.name = head?.[1] ?? 'Start';
     pane.cards.push(card);
@@ -517,6 +524,39 @@ function fill(pane) {
   pane.body.replaceChildren(...(pane.cards.length ? pane.cards : [pane.role && pane.why === 'none'
     ? el('p', { class: 'empty' }, 'No Arch project found for this project.', ' ', el('button', { type: 'button', class: 'tiny', onclick: (e) => { e.stopPropagation(); void addArch(); } }, 'Add new'))
     : el('p', { class: 'empty' }, !pane.role ? 'Press Handler to put one here.' : handlers ? 'Arch has no handler named ' + pane.role + ' in this stack.' : 'The handlers are in Arch. Sign in to Arch with the same name and password to see them.')]));
+}
+// ---- A panel edits its handler, part by part, in its place (owner 12-23: "update the reader to an editor for the
+// handlers"; "like arch in the page line by line"). The part is edited as it is written in Arch (its <places> not filled
+// in) and the handler is saved where it is kept, by Arch's own call: a new revision there, the one before stays in its
+// History. Arch refuses a sign-in whose level may not change handlers (his rule: only humans or the orch).
+const partsOf = (text) => text.split(/^(?=#{1,3} )/m);
+function editPart(pane, i) {
+  const own = handlers?.find((h) => h.key === pane.role), card = pane.cards[i];
+  if (!canEdit || !own || !card || pane.editing) return;
+  const parts = partsOf(own.text), at = parts.map((p, k) => p.trim() ? k : -1).filter((k) => k >= 0)[i], was = parts[at];
+  const area = el('textarea', { rows: String(Math.min(28, was.split('\n').length + 1)), spellcheck: 'false', 'aria-label': 'This part of the handler' });
+  const leave = () => { pane.editing = false; pane.text = null; drawPanes(); };
+  const save = async () => {
+    parts[at] = area.value.trim() ? area.value.trimEnd() + /\s*$/.exec(was)[0] : '';
+    try {
+      const got = await send('/api/handlersave', { stack: archStack.id, rev: handRev, key: pane.role, text: parts.join('') });
+      pane.editing = false;
+      await readArch();
+      toast(cap(pane.role) + ' · ' + pane.role[0].toUpperCase() + (i + 1) + ' saved' + (got?.rev ? ' · r' + got.rev : ''));
+    } catch (error) { toast(error.message); }
+  };
+  area.value = was.trimEnd();
+  area.onkeydown = (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); leave(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void save(); }
+  };
+  mark(pane, i);
+  pane.editing = true;
+  card.onclick = null;
+  card.replaceChildren(el('div', { class: 'flex' }, el('span', { class: 'key' }, 'Editing ' + pane.role[0].toUpperCase() + (i + 1)), el('span', { class: 'grow' }),
+    el('button', { type: 'button', class: 'tiny accent', title: 'Ctrl Enter', onclick: () => void save() }, 'Save'), el('button', { type: 'button', class: 'tiny', title: 'Esc', onclick: leave }, 'Cancel')),
+    area, el('small', {}, 'As it is written in Arch: a word in <angle brackets> is filled in when the handler is handed out. Save makes a new revision of the stack; the one before stays in its History.'));
+  area.focus();
 }
 function mark(pane, i) {
   pane.cards[pane.at]?.classList.remove('active');
@@ -704,7 +744,7 @@ async function loginsBox() {
 // One Menu, built as Arch's (owner 12-23 22:35: "arch menu is the best we have"; "I would think settings would be inside
 // menu on keel"): for each thing a heading, what it is and why, its buttons with their keys; the keys last.
 const settingsBox = () => menuBox();
-const KEYS = [['P', 'Projects'], ['1 to 8, ← →', 'Pick a handler'], ['J K, ↑ ↓', 'Next and previous part'], ['W', "Open the worker's window"], ['H', 'Put another handler in this place'], ['M', 'More or fewer handlers'], ['Alt ⇧A', 'Arch'], ['Alt ⇧G', 'Git'], ['Alt ⇧E', 'ExNulla'], ['Alt ⇧S', 'The ExNulla site'], ['Alt ⇧L', 'The ExNulla Lab'], ['Alt ⇧H', 'The Helm'], ...SIGNALS.map(([, label, k]) => [k, label]), ['S', 'Start a build'], ['X', 'Stop after this turn'], ['⇧X', 'Stop now'], [', or ?', 'This Menu: the settings and every key']];
+const KEYS = [['P', 'Projects'], ['1 to 8, ← →', 'Pick a handler'], ['J K, ↑ ↓', 'Next and previous part'], ['W', "Open the worker's window"], ['H', 'Put another handler in this place'], ['E', 'Edit the marked part of the handler (Ctrl Enter saves, Esc leaves)'], ['M', 'More or fewer handlers'], ['Alt ⇧A', 'Arch'], ['Alt ⇧G', 'Git'], ['Alt ⇧E', 'ExNulla'], ['Alt ⇧S', 'The ExNulla site'], ['Alt ⇧L', 'The ExNulla Lab'], ['Alt ⇧H', 'The Helm'], ...SIGNALS.map(([, label, k]) => [k, label]), ['S', 'Start a build'], ['X', 'Stop after this turn'], ['⇧X', 'Stop now'], [', or ?', 'This Menu: the settings and every key']];
 function menuBox() {
   const part = (title, words, ...acts) => [el('h3', {}, title), el('p', {}, words), el('div', { class: 'acts' }, ...acts)];
   const act = (words, key, onclick) => el('button', { type: 'button', 'data-key': key, onclick }, words);
@@ -826,7 +866,7 @@ document.addEventListener('keydown', (e) => {
   const run = /^[1-8]$/.test(k) ? () => { if (k > 4 && $('#gridB').hidden) more(); show(k - 1); } : signal ? () => openSignal(signal[0]) : {
     ArrowLeft: () => show(page - 1), ArrowRight: () => show(page + 1), j: () => step(1), ArrowDown: () => step(1), k: () => step(-1), ArrowUp: () => step(-1),
     w: () => { const w = workerOf(slots()[page]); w ? openWorker(w) : toast('No worker of this handler is running.'); }, h: () => pickBox(page), m: more,
-    s: start, x: e.shiftKey ? stopNow : stop, ',': settingsBox, '?': menuBox, p: projectBox,
+    e: () => editPart(panes[page], Math.max(0, panes[page]?.at ?? 0)), s: start, x: e.shiftKey ? stopNow : stop, ',': settingsBox, '?': menuBox, p: projectBox,
   }[k];
   if (!run || e.repeat && !/^(j|k|Arrow)/.test(k)) return;
   e.preventDefault();
