@@ -262,3 +262,12 @@ test("the window takes a handler handed by a page of the site of this PC, shows 
   assert.match(local, /post\('clear', \{ worker: arg, handler, \.\.\.\(given \?\? \{\}\) \}\)/);
   assert.match(local, /addEventListener\('hashchange', /);
 });
+
+// Seen in a browser 12-23 (orch 2, the Helm's hand-over to orch 2 in the trial): a handler handed squeezed the hand panel
+// into one line: the handler a thin column, "Clear and hand over" broken over four lines, Cancel cut off. The panel wraps:
+// the handler above, across its whole width; the words and the buttons below, each button on one line.
+test("a handler handed takes the whole width of the hand panel, above its words and its buttons", () => {
+  assert.match(local, /#hand \{[^}]*flex-wrap: wrap/);
+  assert.match(local, /#hand pre \{[^}]*flex: 1 1 100%/);
+  assert.match(local, /#hand button \{[^}]*white-space: nowrap/);
+});
