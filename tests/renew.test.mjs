@@ -68,7 +68,8 @@ test("the version is a hash of the code of the half, the same in the folder and 
   // Mended again 12-23: watch.mjs, the token watch of the PC (owner 20:34: "all the features of my token watch there").
   // Mended again 12-23 21:20: ledger.mjs, the ledger the PC keeps for the one-click docs (owner 20:18, his answer to Q1).
   // Mended again 12-23 21:11: docs.mjs and docs.html, the PC's docs window (slice e2 of the one-click docs).
-  assert.deepEqual([...codeOf(pc).keys()].sort(), ["clis.mjs", "direct-connection.mjs", "docs.html", "docs.mjs", "ledger.mjs", "run.mjs", "seat.mjs", "version.mjs", "watch.mjs", "window.html"]);
+  // Mended again 12-23 21:25: pack.mjs, the Audit pack the PC makes and seals (slice e3).
+  assert.deepEqual([...codeOf(pc).keys()].sort(), ["clis.mjs", "direct-connection.mjs", "docs.html", "docs.mjs", "ledger.mjs", "pack.mjs", "run.mjs", "seat.mjs", "version.mjs", "watch.mjs", "window.html"]);
   assert.equal(versionOf(unpack(readFileSync(join(root, "direct-connection.tgz")))), current);
   assert.notEqual(versionOf(codeOf(oldCopy())), current);
 });
