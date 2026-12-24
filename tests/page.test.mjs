@@ -143,7 +143,20 @@ test("the left tab under Arch is Lab, to the ExNulla Lab at /lab/ (Alt Shift L),
   assert.match(script, /KeyL: \(\) => \(location\.href = '\/lab\/'\)/);
   assert.match(script, /el\('a', \{ class: 'btn', href: '\/lab\/' \}, 'Lab'\)/);
   assert.ok(script.includes("['Alt ⇧L', 'The ExNulla Lab']"));
-  assert.match(page, /#labTab \{ top: calc\(50% \+ 112px\);/);
+  assert.match(page, /#labTab \{ top: calc\(50% \+ 95px\);/);
+});
+
+// Owner, 12-24, of Arch's page: "the ghost tabs need just a smidge smaller and the padding extended so the tabs are
+// seen", "you might just flip the scroll ?", "only on that one"; then, told that on this page Arch and Lab lie over the
+// line numbers of the first panel: "yeah those two need fixed". The numbers are BOT WORDS, the same as Arch build 62.
+test("the tabs on the side edges are a smidge smaller and stand clear of the panels: the first panel's scroll bar is on the left, both edges are padded", () => {
+  assert.match(page, /#archTab, #gitTab, #labTab \{ top: 50%; transform: translateY\(-50%\); flex-direction: column; gap: 6px; padding: 12px 4px 10px; \}/);
+  assert.match(page, /#archTab span, #gitTab span, #labTab span \{ writing-mode: vertical-rl; transform: rotate\(180deg\); font-size: 12px; letter-spacing: 1\.2px; \}/);
+  assert.match(page, /#archTab kbd, #gitTab kbd, #labTab kbd \{ font-size: 9px; padding: 1px 2px; \}/);
+  const wide = page.slice(page.indexOf("@media (min-width: 1001px) {"));
+  assert.match(wide, /^@media \(min-width: 1001px\) \{\n  \.grid > \.pane:first-child > \.scroll \{ direction: rtl; padding-left: 22px; \}\n  \.grid > \.pane:first-child > \.scroll > \* \{ direction: ltr; \}\n  \.grid > \.pane:last-child > \.scroll \{ padding-right: 22px; \}\n\}/);
+  // the tabs on the bottom edge are as they were
+  assert.match(page, /\.gtab span \{ font: 650 13px\/1 system-ui, sans-serif; letter-spacing: 1\.5px; \}/);
 });
 
 // Owner, 12-23: "tie it to the browser refresh button so when we refresh the browser both the droplet and connected are
