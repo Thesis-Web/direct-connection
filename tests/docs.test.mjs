@@ -312,3 +312,19 @@ test("the PC reads Arch's access log of its stack with its own reader login", ()
   const pc = readFileSync(join(import.meta.dirname, "../pc/direct-connection.mjs"), "utf8");
   assert.match(pc, /archPost\("access", \{ stack: archIn\.id \}\)/);
 });
+
+// OWNER WORDS 12-23 22:5x (verbatim in ~/keel-panel/JOB-MENUS.md): "I click on a log and can't get back to the list of
+// logs. need a print or save/share button... so I can share the log to another part of my drive without moving it from
+// there. probably a print button"; 23:0x: "the docs window on your pc didn't answer for the audit pack ... it should just
+// open the blank audit pack I would think,, "audit was not run"". BOT WORDS: a log clicked in the list opens alone, with
+// All logs (B, Backspace or Esc) to come back, Save a copy (S: the rows shown, as a .csv; the log stays where it is) and
+// Print (T); the Audit pack button always answers, in a line that is seen, and says "Audit was not run" when it was not.
+test("a log opens alone and comes back to the list; Save a copy and Print; the Audit pack always answers", () => {
+  const html = readFileSync(join(import.meta.dirname, "..", "pc", "docs.html"), "utf8");
+  for (const words of ["'data-key': 'B'", "'← All logs'", "'data-key': 'S'", "'Save a copy'", "'data-key': 'T'", "'Print'", "window.print()", "text/csv", "@media print"]) assert.ok(html.includes(words), words);
+  assert.match(html, /e\.key === 'Backspace'/);
+  assert.doesNotMatch(html, /<button id="pack"[^>]*disabled/);
+  assert.match(html, /<p id="say" role="status" hidden><\/p>/);
+  assert.match(html, /Audit was not run/);
+  assert.match(html, /Choose a run: the Audit pack is of one run/);
+});
