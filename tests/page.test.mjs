@@ -204,3 +204,13 @@ test("the sign-in card fits a phone: the door is as wide as the screen, the card
   assert.match(page, /#door \{[^}]*width: 100%; max-width: 640px; box-sizing: border-box;/);
   assert.match(page, /#login \{[^}]*width: 100%; max-width: 440px; box-sizing: border-box;/);
 });
+
+// The Helm (owner 12-23, "the command center for the user for all of it") opens the window of a worker at its hand-over
+// (#hand), and the list of workers at the Start of a seat (#start=<seat>). Nothing is done until the user presses it here.
+test("the window on the PC opens at the hand-over of a worker (#hand), or at the Start of a seat (#start=), and waits for the user", () => {
+  assert.match(local, /location\.hash === '#hand'/);
+  assert.match(local, /#start=/);
+  assert.match(local, /want\.focus\(\)/);
+  assert.equal((local.match(/post\('start'/g) ?? []).length, 1, "a seat is started only by its Start button");
+  assert.equal((local.match(/post\('clear'/g) ?? []).length, 1, "a seat is cleared only by the hand-over form");
+});
