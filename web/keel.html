@@ -119,6 +119,9 @@ dialog::backdrop { background: #050809ce; }
 dialog h3 { margin: 18px 0 2px; font-size: 14px; color: var(--a); }
 dialog h3 + p { margin: 0 0 8px; color: var(--dim); font-size: 13.5px; line-height: 1.5; }
 .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+.result { padding: 10px 12px; margin: 8px 0; border: 1px solid var(--line); border-radius: 9px; } .result p { margin: 4px 0 8px; }
+.tag { margin-left: 8px; padding: 1px 7px; border: 1px solid #39444b; border-radius: 99px; font-size: 11.5px; color: var(--dim); } .tag.warn { color: var(--warn); border-color: var(--warn); }
+.field { display: block; margin: 0 0 14px; } .field b, .field small { display: block; } .field small { margin: 2px 0 6px; font: 12.5px/1.5 inherit; }
 .keys { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; font-size: 13px; margin-bottom: 12px; }
 .dhead { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
@@ -188,7 +191,7 @@ code.cmd { display: block; margin: 6px 0 10px; padding: 9px 11px; background: #0
 </main>
 <div id="helm" aria-hidden="true"></div>
 <dialog id="dlg"></dialog>
-<dialog id="full" class="whole"><div><h2 class="grow">Agents, levels and flows</h2><button id="fullClose" type="button">Close</button></div></dialog>
+<dialog id="full" class="whole"><div><h2 class="grow">Keel's set-up: flows, permissions, machines</h2><button id="fullClose" type="button">Close</button></div></dialog>
 <div id="toast" hidden role="status"></div>
 <script>
 'use strict';
@@ -652,6 +655,52 @@ function connectBox(another = false) {
       } catch (error) { w?.close(); toast(error.message); }
     } }, 'Connect'));
 }
+// ---- Logins and levels of Keel, a box built as Arch's and serving Keel by Keel's own settings calls (owner 12-23:
+// "shouldn't Keels loging and levels card look like archs?? just serving Keel?"). The password typed for an agent goes
+// to Keel once and is kept nowhere here. Every space of a form says what goes there and why (his 22:35 words).
+const field = (label, why, node) => el('label', { class: 'field' }, el('b', {}, label), el('small', {}, why), node);
+const btn = (words, key, onclick, cls) => el('button', { type: 'button', 'data-key': key, class: cls, onclick }, words);
+async function loginsBox() {
+  let s;
+  try { s = await send('/keel/api/settings'); } catch (e) { return box('Logins and levels', el('p', {}, e.status === 403 ? 'Your level does not set up the logins of this build: its owner does.' : e.message)); }
+  const flow = s.flows.find((f) => f.name === s.use), handOf = (level) => flow.levels.find((l) => l.name === level)?.handler;
+  const reads = (hand) => hand ? 'reads the handler ' + hand : 'reads no handler';
+  const put = (path, body, done) => send(path, body).then(() => { toast(done); return loginsBox(); }, (e) => toast(e.message));
+  const form = (title, save, ...fields) => box(title, el('form', { onsubmit: (e) => { e.preventDefault(); save(); } }, ...fields,
+    el('div', { class: 'acts' }, el('button', { type: 'submit', class: 'accent' }, 'Save'), btn('Back', null, loginsBox))));
+  const login = (u) => {
+    const kind = el('select', {}, el('option', { value: 'agent' }, 'An agent (an LLM)'), el('option', { value: 'person' }, 'A person'));
+    const name = el('input', { type: 'text', maxlength: '80', required: true, autocomplete: 'off' }), pass = el('input', { type: 'password', autocomplete: 'new-password' });
+    const level = el('select', {}, ...flow.levels.map((l) => el('option', { value: l.name, selected: l.name === u?.level }, cap(l.name) + ' · ' + reads(l.handler))));
+    const secret = field('Password', 'An agent only. It goes to Keel once and is not kept here: put it in the creds file the agent reads. To change an agent\'s level, type its password again, or a new one.', pass);
+    if (u) Object.assign(kind, { value: u.kind, disabled: true }), Object.assign(name, { value: u.name, readOnly: true });
+    (kind.onchange = () => { secret.hidden = kind.value !== 'agent'; })();
+    form(u ? u.name : 'Add a person or an agent', () => put('/keel/api/settings/signin', { name: name.value.trim(), kind: kind.value, level: level.value, ...(kind.value === 'agent' ? { password: pass.value } : {}) }, name.value.trim() + ' · ' + level.value),
+      field('Who', 'An agent is an LLM worker: its login is made here and you give it the password. A person signs in with their own ExNulla account: here you only put them at a level.', kind),
+      field('User name', 'An agent: the name it signs in with, for example Claude-builder. A person: the name of their ExNulla account, exactly as they type it.', name),
+      secret,
+      field('Level', 'The job it does in the build. The level says what it may do, and which handler it reads before it works.', level));
+  };
+  const level = () => {
+    const name = el('input', { type: 'text', maxlength: '40', required: true }), hand = el('input', { type: 'text', maxlength: '80' });
+    form('Add a level', () => flow.levels.some((l) => l.name === name.value.trim()) ? toast('There is a level of that name already.')
+      : put('/keel/api/settings/flow', { ...flow, levels: [...flow.levels, { name: name.value.trim(), handler: hand.value.trim() || null, spinUp: [], spinUpOnlyWhenNoneAlive: false, spinDown: false, spinDownWhenNoneAlive: null, alive: false, nudge: [], flag: false, said: false, start: false, stop: false, sheetNew: false, sheet: 'none', sheetCommit: false, push: false, pin: false, pinBack: false, settings: false }] }, 'Level ' + name.value.trim() + ' · added'),
+      field('Level', 'A short name for a job in the build, for example builder. It starts with no permission: what it may do is set in Flows.', name),
+      field('Handler', 'The name of the handler a worker of this level reads before it works, for example builder. Leave it empty for a level only people hold.', hand));
+  };
+  box('Logins and levels',
+    el('p', {}, 'Everyone who builds signs in to Keel with a login of its own: a person, or an agent (an LLM worker). Its level says what it may do in the build and names the handler it reads before it works. These are Keel\'s, for who builds the stack; Arch keeps its own, for who designs it.'),
+    el('div', { class: 'acts' }, btn('Add a person or an agent', 'A', () => login(), 'accent'), btn('Add a level', 'V', level), el('a', { class: 'btn', href: '/arch/#open=logins' }, 'Logins of the stack, in Arch')),
+    ...s.signIns.map((u) => el('div', { class: 'result' },
+      el('div', {}, el('strong', {}, u.name), el('span', { class: 'tag' }, u.kind === 'agent' ? 'LLM' : 'person'), u.off ? el('span', { class: 'tag warn' }, 'access taken away') : null),
+      el('p', {}, cap(u.level) + ' · ' + reads(handOf(u.level))),
+      u.name === account ? null : el('div', { class: 'acts' }, btn(u.kind === 'agent' ? 'Reset password or level' : 'Level', null, () => login(u)),
+        btn(u.off ? 'Give access back' : 'Take access away', null, () => put('/keel/api/settings/cancel', { name: u.name, off: !u.off }, u.name + (u.off ? ' · access given back' : ' · access taken away')))))),
+    el('h3', {}, 'Levels of the flow ' + flow.name),
+    el('p', {}, 'A level is a job in the build. What each may do (start workers, tick the turn, push) is set in Flows.'),
+    ...flow.levels.map((l) => el('div', { class: 'row' }, el('span', { class: 'key' }, cap(l.name)), el('small', {}, l.handler ? reads(l.handler) : 'no handler: a level for people'))),
+    el('div', { class: 'acts' }, btn('Flows', 'F', fullBox)));
+}
 // One Menu, built as Arch's (owner 12-23 22:35: "arch menu is the best we have"; "I would think settings would be inside
 // menu on keel"): for each thing a heading, what it is and why, its buttons with their keys; the keys last.
 const settingsBox = () => menuBox();
@@ -669,8 +718,10 @@ function menuBox() {
       act('Start', 'S', shut(start)), act('Stop after this turn', 'X', shut(stop)), act('Stop now', 'N', shut(stopNow))),
     ...part('Projects', 'A project is one build: an Arch stack and the agents that build it. Open another, or make a new one.',
       act('Projects', 'P', projectBox)),
-    ...part('Agents, levels and flows', 'Agents: the workers of this build, and the handler each one runs (a handler is what a worker reads before it works). Levels: what each agent may do on the stack. Flows: the order the work passes from one agent to the next.',
-      act('Set up agents, levels and flows', 'F', fullBox)),
+    ...part('Logins and levels', 'Who builds: every person and every agent (an LLM) has a login of its own, at a level that says what it may do and names the handler it reads. Make them, change them, take access away.',
+      act('Logins and levels', 'L', loginsBox)),
+    ...part('Flows', 'A flow is the order the work passes from one level to the next, with what each level may do, its machine and model, and the tasks of a turn.',
+      act('Set up flows', 'F', fullBox)),
     el('h3', {}, 'This page'), el('p', {}, 'The ghost tabs on the edges of this page. The Arch tab goes to the stack of this build; the Helm\'s tab brings your command center up over the page.'),
     tick_('Show the Arch tab on the left', 'archTab'),
     tick_('Plug in the Helm: its tab on the bottom edge', 'helmTab'),
@@ -685,7 +736,7 @@ function menuBox() {
 function fullBox() {
   $('#dlg').close();
   $('#full iframe')?.remove();
-  const frame = el('iframe', { src: '/keel/setup', title: 'Agents, levels and flows' });
+  const frame = el('iframe', { src: '/keel/setup', title: 'Keel\'s set-up' });
   frame.onload = () => frame.contentWindow.eval('token = ' + JSON.stringify(token) + '; level = "owner"; $("signin").hidden = true; $("signed").hidden = false; $("settingsButton").hidden = false; showView(false); $("settingsButton").click();');
   $('#full').append(frame);
   $('#full').showModal();
@@ -728,9 +779,9 @@ function toggleHelm() {
   frame.focus();
   frame.contentWindow?.focus();
 }
-// The Helm's Setups (12-24) open a box of this page by the address, #open=setup|projects|settings|connect: once the stacks
+// The Helm's Setups (12-24) open a box of this page by the address, #open=setup|logins|projects|settings|connect: once the stacks
 // are read after the sign-in, and when only the address changes (the Helm was shown over this page). The Helm goes down.
-const OPEN = { setup: () => fullBox(), projects: () => projectBox(), settings: () => settingsBox(), connect: () => connectBox() };
+const OPEN = { setup: () => fullBox(), logins: () => loginsBox(), projects: () => projectBox(), settings: () => settingsBox(), connect: () => connectBox() };
 function openAsked() {
   const q = new URLSearchParams(location.hash.slice(1)), what = q.get('open');
   if (!what || $('#main').hidden) return;
