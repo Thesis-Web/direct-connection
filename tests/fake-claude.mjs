@@ -16,6 +16,8 @@ import { join } from "node:path";
 const args = process.argv.slice(2);
 const name = args.includes("--name") ? args[args.indexOf("--name") + 1] : "fake";
 const quiet = args.includes("--quiet");
+// --resume <session>: the session of an earlier log, gone on with as Claude Code does (its log is added to).
+const session = args.includes("--resume") ? args[args.indexOf("--resume") + 1] : `fake-${process.pid}`;
 const said = join(homedir(), `said-${name}.txt`);
 const sessions = join(homedir(), ".claude", "sessions");
 mkdirSync(sessions, { recursive: true });
@@ -23,11 +25,11 @@ writeFileSync(join(homedir(), `args-${name}.json`), JSON.stringify(args));
 
 let shown = ["Welcome to the fake of Claude Code"], box = "", busy = null, asking = false;
 const record = () =>
-  writeFileSync(join(sessions, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: `fake-${process.pid}`, status: busy ? "busy" : "idle" }));
+  writeFileSync(join(sessions, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: session, status: busy ? "busy" : "idle" }));
 const project = join(homedir(), ".claude", "projects", args.includes("--project") ? args[args.indexOf("--project") + 1] : "-fake");
 mkdirSync(project, { recursive: true });
 let n = 0;
-const log = (entry) => appendFileSync(join(project, `fake-${process.pid}.jsonl`), JSON.stringify({ isSidechain: false, sessionId: `fake-${process.pid}`, timestamp: new Date().toISOString(), ...entry }) + "\n");
+const log = (entry) => appendFileSync(join(project, `${session}.jsonl`), JSON.stringify({ isSidechain: false, sessionId: session, timestamp: new Date().toISOString(), ...entry }) + "\n");
 const secs = (ms) => Math.floor((Date.now() + ms) / 1000);
 const errors = {
   limit: { error: "rate_limit", apiError: "usage_limit_reached", apiErrorStatus: 429, apiErrorParams: { rate_limit_info: { status: "rejected", resetsAt: secs(3_600_000), rateLimitType: "five_hour" } } },

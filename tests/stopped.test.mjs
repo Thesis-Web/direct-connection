@@ -181,3 +181,23 @@ test("Stop ends a worker's CLI, Claude Code or another; Start opens it again; a 
   assert.equal((await post("start", { worker: "st" })).status, 200);
   await last((one) => worker(one, "st"), "Start opens it again");
 });
+
+// 12-23 19:48: every seat of the hub was started again with --resume after the PC half had started, and the PC half read
+// the log of each one again for ever (100% of the CPU, no answer on its port). A seat gone on with on a log that was
+// already read is read once more from the start, once; the PC half keeps answering.
+test("a seat that goes on with a log already read (--resume) is read once more, and the PC half keeps answering", async (t) => {
+  const project = join(home, ".claude", "projects", "-fake");
+  mkdirSync(project, { recursive: true });
+  const old = "earlier-session-of-back";
+  writeFileSync(join(project, `${old}.jsonl`), [
+    { type: "custom-title", customTitle: "back", sessionId: old },
+    { type: "assistant", sessionId: old, timestamp: new Date().toISOString(), message: { id: "m1", model: "fake", usage: { input_tokens: 10, output_tokens: 5 }, content: [] } },
+  ].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+  const { last, at } = await pcWith(t, { seats: [{ seat: "back", role: "builder" }] }, []);
+  await last((one) => one.spent.back?.[2] === 15, "the earlier log of the seat is counted");
+  tmux("new-session", "-d", "-s", "back", "-c", home, "-x", "100", "-y", "30", process.execPath, fake, "--name", "back", "--resume", old);
+  const tick = await last((one) => worker(one, "back"), "the seat shows, gone on with");
+  assert.deepEqual(tick.spent.back.slice(2), [15, 15], "its log counted once, not again");
+  const page = await Promise.race([fetch(`${at}/`).then((res) => res.status), wait(3000).then(() => "no answer in 3 s")]);
+  assert.equal(page, 200);
+});
