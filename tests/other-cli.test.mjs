@@ -10,7 +10,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import test, { after } from "node:test";
-import { folder, freePort, root, run } from "./help.mjs";
+import { call, folder, freePort, root, run } from "./help.mjs";
 
 const home = folder();
 const env = { HOME: home, TMUX: "", TMUX_TMPDIR: home, DIRECT_HOME: home, XDG_RUNTIME_DIR: home };
@@ -73,4 +73,36 @@ test("a worker of Codex and one of Ollama: each its CLI, its light, its tokens o
   // The seat's CLI ended: no worker.
   tmux("kill-session", "-t", "=cx");
   await last((one) => !worker(one, "cx"), "a seat whose CLI ended is no worker");
+});
+
+// Start, and Clear and hand over, for a seat of another CLI: its own command, and its own words to start afresh (Codex:
+// /new), then the same one line that points at the handler. Refused while it is in a turn, as its log says.
+test("a seat of Codex is started by its own command, and cleared with /new and handed the handler line when idle", async (t) => {
+  const port = await freePort();
+  const dir = folder();
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ site: "http://127.0.0.1:9", port, type: true,
+    seats: [{ seat: "cy", role: "builder", cli: "codex" }], clis: { codex: { start: [process.execPath, join(root, "tests", "cli", "codex.mjs")] } } }));
+  await run(t, "pc/direct-connection.mjs", [], { ...env, DIRECT_HOME: dir }, port);
+  const at = `http://localhost:${port}`;
+  const post = (path, body) => call(`${at}/api/${path}`, { method: "POST", body, headers: { origin: at } });
+  const screen = () => tmux("capture-pane", "-p", "-t", "=cy:");
+  const until = async (check, what) => {
+    for (let i = 0; i < 100; i += 1) {
+      if (await check()) return;
+      await wait(100);
+    }
+    assert.fail(what);
+  };
+  assert.equal((await post("start", { worker: "cy" })).json.started, true);
+  await until(() => screen().includes("SECRET-SCREEN-OF-CODEX"), "Codex started in its window");
+  await wait(1500);
+  const busy = await post("clear", { worker: "cy", handler: "~/HANDLER-TRY.md" });
+  assert.equal(busy.status, 409);
+  assert.match(busy.json.error, /in the middle of a turn/);
+  tmux("send-keys", "-t", "=cy:", "-l", "done");
+  tmux("send-keys", "-t", "=cy:", "Enter");
+  await wait(1500);
+  const got = await post("clear", { worker: "cy", handler: "~/HANDLER-TRY.md" });
+  assert.equal(got.status, 200, got.text);
+  await until(() => screen().includes("› /new") && screen().includes(`› Read the file ${join(home, "HANDLER-TRY.md")} whole and do what it says.`), "it typed /new and the handler line");
 });
