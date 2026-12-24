@@ -58,3 +58,15 @@ From a shell, with no bash needed:
 
 A headless worker is started through `pc/run.mjs` so that its window can be
 opened and a prompt put to it while it runs (see the head of that file).
+
+Any LLM's CLI, not Claude Code only: a seat in the config names its CLI,
+`{ "seat": "cx", "role": "builder", "cli": "codex" }`. Known by name
+(`pc/clis.mjs`): claude, codex, gemini, qwen, opencode, cursor, grok, kimi,
+ollama, aider; `"clis"` in the config adds one or changes one (`run`, the
+names its command goes by; `start`, its command; `clear`, its words to start
+afresh). Its worker is that CLI's process in the seat's tmux window; its light
+is its own log when the CLI writes one that says so, else its screen; its
+tokens are read from its own log (Codex, Gemini CLI, Qwen Code, opencode),
+counted per worker for today and in all. A CLI that logs none shows "not
+logged". DeepSeek and Kimi models run inside these CLIs by their APIs and are
+counted there.
