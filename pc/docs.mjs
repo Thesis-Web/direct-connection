@@ -85,20 +85,22 @@ export function contraOf(text) {
       continue;
     }
     const entry = /^### (.*)$/.exec(line);
-    if (entry) out.push({ at, who, lines: linesIn(entry[1]), what: [block, entry[1].trim()].filter(Boolean).join(" · ") });
+    // BOT WORDS: an entry that names a contra-diff or a difference is of Contra; every other one (a gap) is of Diff.
+    if (entry) out.push({ at, who, kind: /contra-diff|differ/i.test(entry[1]) ? "contra" : "diff", lines: linesIn(entry[1]), what: [block, entry[1].trim()].filter(Boolean).join(" · ") });
   }
   return out;
 }
 
 // The repo of the build, read here: the check lists, the contra log, the commits with the note the CI left on each.
-export function readRepo(repo, docs = {}) {
+// `light`: the logs kept in files alone, no commit read (the counts of the tick).
+export function readRepo(repo, docs = {}, light = false) {
   const turns = join(repo, docs.turns ?? "log/turns"), contraFile = join(repo, docs.contra ?? "log/gap-and-contra-diff.md");
   const sheets = existsSync(turns)
     ? readdirSync(turns).map((n) => /^turn-(\d+)\.md$/.exec(n)).filter(Boolean).map((m) => parseSheet(readFileSync(join(turns, m[0]), "utf8"), Number(m[1]))).sort((a, b) => a.turn - b.turn)
     : [];
   const contra = existsSync(contraFile) ? contraOf(readFileSync(contraFile, "utf8")) : [];
   let commits = [];
-  try {
+  if (!light) try {
     const out = execFileSync("git", ["-C", repo, "log", "-n", "2000", `--notes=${docs.ci ?? "ci"}`, "--format=%H%x00%cI%x00%an%x00%s%x00%N%x1e"], { encoding: "utf8", maxBuffer: 256 << 20, stdio: ["ignore", "pipe", "ignore"] });
     commits = out.split("\x1e").map((c) => c.replace(/^\n/, "")).filter(Boolean).map((c) => {
       const [commit, at, who, subject, ci = ""] = c.split("\0");
@@ -121,14 +123,22 @@ const gitOf = (dir, ...args) => {
     return "";
   }
 };
+// What git says of a folder, asked once in half a minute (many stacks are looked for among the same folders).
+const facts = new Map();
+function factOf(dir) {
+  const was = facts.get(dir);
+  if (was && Date.now() - was.at < 30_000) return was;
+  const top = gitOf(dir, "rev-parse", "--show-toplevel"), one = { top, origin: top ? tail(gitOf(top, "remote", "get-url", "origin")) : "", at: Date.now() };
+  facts.set(dir, one);
+  return one;
+}
 export function checkoutOf(code, folders = []) {
   const root = code?.root || "", want = code?.repo && code.repo !== root ? tail(code.repo) : "";
   if (!want && !root) return null;
   for (const dir of [root, ...folders]) {
     if (!dir || !existsSync(dir)) continue;
-    const top = gitOf(dir, "rev-parse", "--show-toplevel");
+    const { top, origin } = factOf(dir);
     if (!top) continue;
-    const origin = tail(gitOf(top, "remote", "get-url", "origin"));
     if (want ? origin === want : dir === root && !origin) return top;
   }
   return null;
@@ -280,7 +290,8 @@ export function logsOf({ sheets = [], ledger = [], arch = null, commits = [], co
     log("verdicts", "Verdicts", arch?.revs ? `Arch · ${arch.stack}: every verdict, from its versions` : `Arch${arch ? ` · ${arch.stack}` : ""}: the standing verdicts (this login cannot read the history)`, verdicts.map(({ v, rev, ...r }) => r), arch ? "No verdict in Arch yet." : noArch),
     log("provenance", "Provenance", `Arch${arch ? ` · ${arch.stack}` : ""}: the entries on each line`, rows.flatMap((r) => provOf(r.id, r.prov)), arch ? "No provenance entry in Arch, or this login cannot read it." : noArch),
     log("drift", "Drift", "the flags of the build (the observer's reports), handed by the Helm", (said ?? []).filter((s) => s.kind === "flag").map((s) => ({ lines: linesIn(s.text), at: iso(s.at), who: s.from, what: `flag to ${s.to}: ${s.text}` })), said ? "No flag yet." : "The flags of a build come with the Helm's Docs (the Helm reads them with your one sign-in), when the build has them."),
-    log("contra", "Contra", "the repository's gap and contra-diff log: the headings", contra.map((c) => ({ run: contraRun(c), lines: c.lines, at: c.at, who: c.who, what: c.what })), "No gap and contra-diff log in the repo (log/gap-and-contra-diff.md)." + noRepo),
+    ...[["diff", "Diff", "the gaps"], ["contra", "Contra", "the contra-diffs"]].map(([key, label, which]) =>
+      log(key, label, `the repository's gap and contra-diff log, ${which}: the headings`, contra.filter((c) => (c.kind ?? "contra") === key).map((c) => ({ run: contraRun(c), lines: c.lines, at: c.at, who: c.who, what: c.what })), (contra.length ? `The gap and contra-diff log holds no entry of this kind.` : "No gap and contra-diff log in the repo (log/gap-and-contra-diff.md).") + noRepo)),
     log("access", "Access", `Arch${arch ? ` · ${arch.stack}` : ""}: who asked for what of the stack, and the lines named`, (arch?.access ?? []).map((r) => ({ lines: r.lines ?? [], at: iso(r.at), who: r.who, what: `${r.what} · ${r.level || "no level"}${r.kind === "llm" ? " · an agent" : ""}` })), arch ? (arch.access ? "No one has asked for this stack yet." : "This login cannot read Arch's access log: the owner and the levels that read the history can (Arch build 57 or later).") : noArch),
     log("questions", "Questions", "the PC's ledger: a worker waiting for your answer", ledgerRows.filter((r) => r.state === "you").map((r) => ({ lines: lineOf(r), at: r.at, to: r.to, who: r.worker, what: `${r.why}${times(r)}` })), "No worker of this stack asked you anything in this time."),
     log("rework", "Rework", "Arch's verdicts (a line judged again after a fail) and the turns (a line built again)", rework, "No line judged again after a fail, and none built twice."),
@@ -293,4 +304,15 @@ export function logsOf({ sheets = [], ledger = [], arch = null, commits = [], co
     log("commits", "Commits", "the repo's git", commits.map((c) => ({ lines: linesIn(c.subject), at: c.at, who: c.who, what: `${c.commit.slice(0, 7)} · ${c.subject}` })), noRepo ? noRepo.trim() : "No commit in the checkout of this stack's repository."),
   ];
   return { now, runs, logs, link: arch?.link ?? "", stack: arch ? { ...(arch.id ? { id: arch.id } : {}), name: arch.stack, rev: arch.rev ?? null, link: arch.link ?? "" } : null };
+}
+
+// What the PC's tick carries of a stack's own logs (owner 12-24: "diff , contra, drift are my logs that are normally part
+// of my builds"): how many entries each holds and the time of the newest, only of a log that holds any. No entry's words.
+export function countsOf(docs) {
+  const out = {};
+  for (const key of ["diff", "contra", "drift"]) {
+    const rows = docs.logs.find((l) => l.key === key)?.rows ?? [];
+    if (rows.length) out[key] = [rows.length, rows.reduce((m, r) => (String(r.at ?? "") > m ? r.at : m), "")];
+  }
+  return out;
 }

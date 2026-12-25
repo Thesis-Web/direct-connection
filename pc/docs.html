@@ -84,6 +84,8 @@ function say(text, bad = false) { $('say').textContent = text; $('say').classNam
 // One log open alone ('' = the list of all logs); All logs comes back to the list.
 let one = '';
 const open = (key) => { one = key; say(''); paint(); scrollTo(0, 0); };
+// A signal button of the page opens this window at its log (#log=diff): that log alone, All logs one press away.
+const logAsked = () => { const p = new URLSearchParams(location.hash.slice(1)), k = p.get('log'); if (!k) return; one = k; p.delete('log'); history.replaceState(null, '', '#' + p); };
 // A copy of the rows shown of a log, as a .csv saved where the user says; the log itself stays where it is.
 function saveCopy(log, rows) {
   const { run, line } = want();
@@ -211,6 +213,7 @@ async function read() {
     else if (!$('say').hidden && $('say').className === 'bad' && /Helm/.test($('say').textContent)) say('');
     $('arch').hidden = !docs.link;
     if (docs.link) $('arch').href = docs.link;
+    logAsked();
     paint();
     packAsked();
   } catch (e) {
@@ -227,7 +230,7 @@ $('pack').addEventListener('click', pack);
 $('again').addEventListener('click', read);
 // Another stack in the address (Docs pressed again with another stack loaded): its docs are read, never the last one's shown.
 let shown = '';
-addEventListener('hashchange', () => { if (stackId() !== shown) { docs = null; lastHanded = ''; $('main').replaceChildren(el('p', {}, 'Reading the logs on this PC…')); read(); return; } paint(); packAsked(); });
+addEventListener('hashchange', () => { if (stackId() !== shown) { docs = null; lastHanded = ''; $('main').replaceChildren(el('p', {}, 'Reading the logs on this PC…')); read(); return; } logAsked(); paint(); packAsked(); });
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;

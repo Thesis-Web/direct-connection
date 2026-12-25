@@ -27,7 +27,7 @@ import { cliOfProcess, clisOf, readLine, readWhole, stoppedOf, sumOf } from "./c
 import { askLimits, createWatch, readProcs } from "./watch.mjs";
 import { keepLedger, ledgerRows } from "./ledger.mjs";
 import { readLedger } from "./ledger.mjs";
-import { checkoutOf, cleanStack, logsOf, readRepo, sessionFolders, besideOf } from "./docs.mjs";
+import { checkoutOf, cleanStack, countsOf, logsOf, readRepo, sessionFolders, besideOf } from "./docs.mjs";
 import { packOf, readDiffs, seal, sealKey } from "./pack.mjs";
 
 // --unit prints a systemd user unit that starts this with the PC (see the
@@ -1090,6 +1090,9 @@ function tick() {
     // The tokens of each worker (new input and output), in all and today: [role, CLI, in all, today]. null: not logged.
     since: config.since,
     spent: Object.fromEntries(Object.entries(counted).map(([name, one]) => [name, [one.role, one.cli ?? "claude", one.fresh === null ? null : one.fresh + one.out, one.today ?? null, one.login ?? "", one.stack ?? ""]])),
+    // The loaded stacks' own logs (owner 12-24: "diff , contra, drift are my logs that are normally part of my builds"):
+    // the id of a stack -> a log -> [how many entries, the time of the newest]. Numbers, ids and times only.
+    logs: things.get("logs") ?? {},
     signals: Object.fromEntries([...things].filter(([name]) => name.startsWith("signal:")).map(([name, { n, fresh }]) => [name.slice(7), [n, fresh]])),
     stack: stack ?? null,
     git: repo ? { web: repo.web, branch: repo.branch, ahead: repo.ahead } : null,
@@ -1148,6 +1151,7 @@ function tickSoon() {
       sent = answer.status === 200 ? now : "";
       const told = answer.status === 200 ? await answer.json().catch(() => ({})) : {};
       if (typeof told.renew === "string") void renew(told.renew);
+      if (Array.isArray(told.stacks)) toldStacks(told.stacks);
     } catch {
       sent = "";
     }
@@ -1277,6 +1281,7 @@ const posts = {
   docshanded: (body) => {
     const clean = cleanStack(body);
     if (clean) keep(`docs-${clean.stack.id}.json`, clean);
+    if (clean) void countLogs();
     return {};
   },
   // The Audit pack of a run (e3) of that stack: made and sealed here with this PC's seal key, saved by the docs window.
@@ -1297,10 +1302,15 @@ const posts = {
   },
 };
 // <docs> The docs of one stack: what was handed for it, its checkout on this PC, its own workers' rows of the ledger.
+// A stack the site loadedStacks in the answer to a tick (a page of the account loaded it: id, title, the repository's name) and
+// that no window handed yet is known by that much: its repository's logs and its workers' rows, no Arch record.
 const looked = new Map(); // a stack and its repository -> the checkout found among the sessions' folders, and when
-async function docsOf(stack) {
-  const now = new Date(), id = /^[A-Za-z0-9_-]{1,80}$/.test(String(stack ?? "")) ? String(stack) : "";
-  const handed = id ? kept(`docs-${id}.json`, null) : null;
+let ran = { at: 0, list: [] }; // the folders the sessions of this PC ran in and the checkouts beside them, read once in half a minute
+const loadedStacks = new Map(); // the id of a stack the site loadedStacks -> { stack: { id, title }, code: { repo, root: "" } }
+const STACK_ID = /^[A-Za-z0-9_-]{1,80}$/;
+function whereOf(stack) {
+  const now = Date.now(), id = STACK_ID.test(String(stack ?? "")) ? String(stack) : "";
+  const handed = id ? kept(`docs-${id}.json`, null) ?? (loadedStacks.has(id) ? { ...loadedStacks.get(id), arch: null, workers: [], turns: [], said: null } : null) : null;
   const titles = new Set(handed ? [handed.stack.title, handed.stack.id] : []), names = new Set(handed?.workers ?? []);
   // The folders its workers run in now (a worker signed in to it, or one the page files under it).
   const folders = handed ? of("worker:").filter((w) => w.pid && (titles.has(w.stack) || names.has(w.worker))).map((w) => { try { return readlinkSync(`/proc/${w.pid}/cwd`); } catch { return ""; } }) : [];
@@ -1311,10 +1321,17 @@ async function docsOf(stack) {
     const key = `${id} ${handed.code.repo}`, was = looked.get(key);
     if (was && (was.dir ? existsSync(was.dir) : now - was.at < 60_000)) dir = was.dir;
     else {
-      const ran = sessionFolders(homedir());
-      looked.set(key, { dir: (dir = checkoutOf({ repo: handed.code.repo, root: "" }, [...ran, ...besideOf(ran)])), at: +now });
+      if (now - ran.at > 30_000) {
+        const list = sessionFolders(homedir());
+        ran = { at: now, list: [...list, ...besideOf(list)] };
+      }
+      looked.set(key, { dir: (dir = checkoutOf({ repo: handed.code.repo, root: "" }, ran.list)), at: now });
     }
   }
+  return { id, handed, titles, names, dir };
+}
+async function docsOf(stack) {
+  const now = new Date(), { id, handed, titles, names, dir } = whereOf(stack);
   const repo = dir ? readRepo(dir) : { sheets: [], contra: [], commits: [] };
   // Keel's live turns of this stack, handed by the Helm, stand over the ones committed to its repository.
   const sheets = [...new Map([...repo.sheets, ...(handed?.turns ?? [])].map((s) => [s.turn, s])).values()];
@@ -1326,6 +1343,32 @@ async function docsOf(stack) {
   const logs = logsOf({ ...repo, sheets, ledger, arch: handed?.arch ? { ...handed.arch, stack: handed.stack.title, link } : null, said: handed?.said ?? null, checkout: dir ? basename(dir) : "" }, now.toISOString());
   return { docs: { ...logs, link, stack: handed ? { id, name: handed.stack.title, rev: handed.arch?.rev ?? null, link } : null, checkout: dir ? basename(dir) : "", site }, dir, commits: repo.commits };
 }
+// The stacks the pages of the account loaded, as the site names them in the answer to this PC's own tick (the PC calls
+// the site; nothing comes here unasked): each one's own logs are counted for the tick, now and once a minute.
+function toldStacks(list) {
+  const before = JSON.stringify([...loadedStacks]);
+  for (const one of list.slice(-12)) {
+    if (!one || !STACK_ID.test(String(one.id ?? "")) || typeof one.title !== "string" || !one.title || one.title.length > 200) continue;
+    const repo = typeof one.repo === "string" && /^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(one.repo) ? one.repo : "";
+    loadedStacks.delete(one.id);
+    loadedStacks.set(one.id, { stack: { id: one.id, title: one.title }, code: { repo, root: "" } });
+  }
+  for (const id of [...loadedStacks.keys()].slice(0, -12)) loadedStacks.delete(id);
+  if (JSON.stringify([...loadedStacks]) !== before || !things.has("logs")) countLogs();
+}
+function countLogs() {
+  const out = {};
+  for (const id of loadedStacks.keys()) {
+    try {
+      const { handed, dir } = whereOf(id);
+      out[id] = countsOf(logsOf({ contra: dir ? readRepo(dir, {}, true).contra : [], said: handed?.said ?? null, checkout: dir ? basename(dir) : "" }));
+    } catch {
+      out[id] = {};
+    }
+  }
+  set("logs", out);
+}
+setInterval(countLogs, 60_000).unref();
 // </docs>
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${port}`);

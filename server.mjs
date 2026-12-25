@@ -176,6 +176,17 @@ const routes = {
     lineOf(sessionOf(req).account).renew = true;
     return {};
   },
+  // A page loaded a stack (owner 12-25: "if I switch builds the site should switch the data to the new active build
+  // stack"): its id, its title and the NAME of its repository (owner/name, never a folder) are kept in memory for the
+  // account, the newest twelve, and handed to its PC, which finds its own checkout of that repository and counts the
+  // build's own logs there.
+  "POST /direct/loaded": ({ req, body }) => {
+    const line = lineOf(sessionOf(req).account), { id, title, repo } = body;
+    const plain = (x, n) => typeof x === "string" && x.length <= n && !/[\p{Cc}]/u.test(x);
+    if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(id) || !plain(title, 200) || !title || !plain(repo, 201) || !/^(?:[\w.-]{1,100}\/[\w.-]{1,100})?$/.test(repo)) throw new Refused(400, "A loaded stack is its id, its title and the name of its repository.");
+    line.loaded = [...(line.loaded ?? []).filter((s) => s.id !== id), { id, title, repo }].slice(-12);
+    return {};
+  },
   "POST /direct/code": ({ req }) => {
     const { account } = sessionOf(req);
     for (const [code, own] of codes) if (own.until < Date.now()) codes.delete(code);
@@ -272,9 +283,11 @@ const routes = {
       line.tick = body;
       moved(line);
     }
-    if (!line.renew) return {};
+    // The stacks the pages of the account loaded go down in the answer (the PC calls the site, never the other way).
+    const told = line.loaded?.length ? { stacks: line.loaded } : {};
+    if (!line.renew) return told;
     line.renew = false;
-    return { renew: pcVersion };
+    return { ...told, renew: pcVersion };
   },
 };
 

@@ -253,29 +253,34 @@ function filed(list, logins, counted, stack) {
 // entry that waits, read from what every stack keeps the same way: its own records in Arch (`rows`, asked with the
 // visitor's sign-in) and its workers that wait for an answer (`asking`). No build, file or folder is named. `seen`: the
 // time of the newest entry when each queue was last opened here. BOT WORDS: a friction report waits while it is current
-// or proposed; a disputed verdict is a question, as it waits for the owner's ruling.
+// or proposed; a disputed verdict is a question, as it waits for the owner's ruling; Reviews (key `requests`) are the
+// lines Arch's own Review holds: a review note, a support that changed, a missing pin.
 const WAITS = ['current', 'proposed'];
 function queues(rows, asking, seen = {}) {
   const pile = (key, list) => {
     list.sort((a, b) => String(a.at ?? '').localeCompare(String(b.at ?? '')) || (a.rev ?? 0) - (b.rev ?? 0));
     return { n: list.length, fresh: list.filter((e) => e.worker || String(e.at ?? '') > (seen[key] ?? '')).length, newest: list.reduce((m, e) => (String(e.at ?? '') > m ? e.at : m), ''), entries: list };
   };
-  const friction = [], verdicts = [], questions = (asking ?? []).map((w) => ({ id: w.worker, worker: w.worker, text: 'waits for your answer' }));
+  const friction = [], verdicts = [], reviews = [], questions = (asking ?? []).map((w) => ({ id: w.worker, worker: w.worker, text: 'waits for your answer' }));
   for (const r of rows ?? []) {
+    const why = r.pins?.some((p) => p.stale) ? 'Support changed' : r.id[0] !== 'L' && Array.isArray(r.pins) && !r.pins.length ? 'Missing pin' : r.review;
+    if (why) reviews.push({ id: r.id, text: why + (r.review && why !== r.review ? ' · ' + r.review : '') });
     for (const e of r.fric ?? []) if (WAITS.includes(e.status)) friction.push({ id: r.id + '#F' + e.n, at: e.at, rev: e.rev, by: e.by, status: e.status, text: e.text, more: e.why });
     if (!r.verdict) continue;
     const v = r.verdict;
     verdicts.push({ id: r.id, at: v.stamp, rev: v.rev, by: v.by, text: [v.v + (v.of !== undefined ? ' ' + v.met + '/' + v.of : ''), v.stale && 'stale', v.disputed && 'disputed'].filter(Boolean).join(' · ') });
     if (r.verdict.disputed) questions.push({ id: r.id, at: r.verdict.disputed.stamp, by: r.verdict.disputed.by, text: 'the verdict (' + r.verdict.v + ') is disputed and waits for your ruling' });
   }
-  return { friction: rows ? pile('friction', friction) : null, verdicts: rows ? pile('verdicts', verdicts) : null, questions: pile('questions', questions) };
+  return { friction: rows ? pile('friction', friction) : null, verdicts: rows ? pile('verdicts', verdicts) : null, requests: rows ? pile('requests', reviews) : null, questions: pile('questions', questions) };
 }
-// What stands behind a signal on the open stack: [how many wait, how many are new, where they are], or null: nothing,
-// so no button. `pc`: the counts of the logs an older config of the PC names, on the one build it names (else null).
-function signalOf(key, q, pc) {
+// What stands behind a signal on the open stack: [how many, how many are new, where they are], or null: nothing, so no
+// button. `logs`: what the PC counted of this stack's own build logs, read in the checkout of its repository (owner
+// 12-24: "diff , contra, drift are my logs that are normally part of my builds"): a log -> [entries, time of the newest].
+const BUILT = ['diff', 'contra', 'drift'];
+function signalOf(key, q, logs, seen = {}) {
   if (key === 'questions') return [q.questions.n, q.questions.fresh, 'arch'];
-  if (pc?.[key]) return [pc[key][0], pc[key][1], 'pc'];
-  return q[key] ? [q[key].n, q[key].fresh, 'arch'] : null;
+  if (BUILT.includes(key)) return logs?.[key]?.[0] ? [logs[key][0], String(logs[key][1] ?? '') > (seen[key] ?? '') ? 1 : 0, 'docs'] : null;
+  return q[key] && (q[key].n || key !== 'requests') ? [q[key].n, q[key].fresh, 'arch'] : null;
 }
 // The numbers of the bar, of the loaded stack alone (owner 12-24: "the whole ... app is for the active build"): its
 // sections cleared from its own verdicts (section 0 is rules), the tokens the PC counted for its own workers (`spent`,
@@ -542,10 +547,13 @@ function openHere(path, name) {
 }
 const openWorker = (w) => openHere('/w/' + encodeURIComponent(w.worker), 'keel-' + w.worker);
 const openArch = () => { location.href = '/arch/' + (archStack ? '#stack=' + encodeURIComponent(archStack.id) : keelStack ? '#keel=' + encodeURIComponent(keelStack.id) : ''); };
+// The build's own logs of the loaded stack, as its PC counted them; a log opens in the PC's docs of that stack.
+const builtLogs = () => (on && tick?.logs?.[archStack?.id]) || null;
+const openLog = (key) => openHere('/docs#stack=' + encodeURIComponent(archStack.id) + '&log=' + key, 'keel-docs');
 function openSignal(key) {
-  const q = lined(), got = signalOf(key, q, counted() ? tick?.signals : null);
+  const q = lined(), logs = builtLogs(), got = signalOf(key, q, logs, seenOf());
   if (!got) return toast('Nothing of this kind is kept for ' + (projectName() || 'this stack') + ' yet.');
-  if (got[2] === 'pc') return openHere('/log/' + key, 'keel-log');
+  if (got[2] === 'docs') { sawQueue(key, { newest: logs[key][1] }); draw(); return openLog(key); }
   sawQueue(key, q[key]);
   draw();
   queueBox(key);
@@ -561,13 +569,17 @@ function queueBox(key) {
       el('div', {}, e.worker || !archStack ? el('span', { class: 'key' }, e.id) : el('a', { class: 'key', href: '/arch/#stack=' + encodeURIComponent(archStack.id) + '&line=' + encodeURIComponent(e.id.split('#')[0]), title: 'To this line in Arch' }, e.id), ' ', el('small', {}, [e.status, e.by, e.at ? e.at + ' UTC' : ''].filter(Boolean).join(' · '))),
       el('div', {}, e.text), e.more ? el('small', {}, e.more) : null,
       e.worker ? el('button', { type: 'button', onclick: () => { const w = workers().find((x) => x.worker === e.worker); if (w) openWorker(w); } }, 'Open its window') : null)),
-    archStack ? el('div', { class: 'row' }, el('button', { type: 'button', onclick: openArch }, 'Open ' + projectName() + ' in Arch')) : null);
+    archStack ? el('div', { class: 'row' }, el('button', { type: 'button', onclick: openArch }, 'Open ' + projectName() + ' in Arch'), key !== 'requests' && on ? el('button', { type: 'button', title: 'Every entry, keyed on its run and its lines, in the docs on your PC', onclick: () => openLog(key) }, 'The whole log on your PC') : null) : null);
   $('#dlg').dataset.queue = key;
 }
 // The git of the open project is the one Arch has connected to its stack, at the branch Arch shows first (owner 12-24:
 // "it should be the same git tree arch has active"); the PC's own repository only on the project the PC runs.
 let projGit = null, gitFor = null, rows = null, rowsFor = null, rowsRev = null, rowsAt = 0;
 const secure = (u) => { try { return new URL(u).protocol === 'https:'; } catch { return false; } };
+// <named> The name of a stack's repository as Arch knows it (owner/name), told to the site so that the PC of the account
+// can find its own checkout of it; a stack kept in local git only is named by a folder, and nothing of it is told.
+const repoName = (code) => { const r = String(code?.repo ?? ''), n = !r || r === code?.local?.root || /^[/~.]|^[A-Za-z]:|\\/.test(r) ? '' : r.replace(/\.git$/i, '').replace(/\/+$/, '').split(/[:/]/).filter(Boolean).slice(-2).join('/'); return /^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(n) ? n : ''; };
+// </named>
 async function readGit() {
   const id = archStack?.id ?? '';
   if (id === gitFor) return;
@@ -575,6 +587,7 @@ async function readGit() {
   projGit = null;
   const got = id ? await send('/api/code', { stack: id }).catch(() => null) : null;
   if (gitFor !== id) return;
+  if (id) void send('/direct/loaded', { id, title: archStack.title, repo: repoName(got) }).catch(() => {});
   const url = got?.web?.url ?? '';
   projGit = secure(url) ? url + (got.web.kind === 'github' && got.branch ? '/tree/' + got.branch.split('/').map(encodeURIComponent).join('/') : '') : '';
 }
@@ -598,7 +611,7 @@ function slots() {
   return Array.from({ length: 8 }, (_, i) => kept[i] ?? '');
 }
 const projectName = () => archStack?.title ?? keelStack?.name ?? '';
-// The build an older config of the PC names: only its own log files still hang on it (see `signalOf`).
+// The build an older config of the PC names (its git and its seats with no login still hang on it: item 7).
 const pcBuild = () => tick?.stack?.name ?? tick?.build ?? '';
 const counted = () => !!tick && pcBuild() === projectName();
 const sorted = () => filed(on ? tick?.workers : [], logins, counted(), archStack);
@@ -614,7 +627,7 @@ function doing(w) {
 }
 function draw() {
   if ($('#main').hidden) return;
-  const t = counted() ? tick : null, { own, rest } = sorted(), read = rowsFor === (archStack?.id ?? '') ? rows : null, st = standing(read, own, on ? tick?.spent : null), order = names().map(levelOf), at_ = (w) => (order.indexOf(w.role) + 1 || 99);
+  const { own, rest } = sorted(), read = rowsFor === (archStack?.id ?? '') ? rows : null, st = standing(read, own, on ? tick?.spent : null), order = names().map(levelOf), at_ = (w) => (order.indexOf(w.role) + 1 || 99);
   $('#project').textContent = (projectName() || 'Projects') + ' ▾';
   $('#rev').textContent = read ? 'r' + rowsRev : '';
   $('#pc').replaceChildren(el('span', { class: 'light ' + (on ? 'good' : 'off') }), on ? ' your PC is connected' : paired ? ' your PC is off' : ' no PC connected');
@@ -633,8 +646,8 @@ function draw() {
   ].filter(Boolean));
   const q = lined();
   $('#tools').replaceChildren(...SIGNALS.map(([key, label, k]) => {
-    const got = signalOf(key, q, t?.signals ?? null);
-    return got && el('button', { type: 'button', 'data-key': k, class: got[1] ? 'new' : '', title: (got[1] ? got[1] + ' you have not seen · ' : '') + (got[2] === 'pc' ? 'the log on your PC' : 'of ' + projectName()), onclick: () => openSignal(key) }, label, el('b', {}, String(got[0])));
+    const got = signalOf(key, q, builtLogs(), seenOf());
+    return got && el('button', { type: 'button', 'data-key': k, class: got[1] ? 'new' : '', title: (got[2] === 'docs' ? (got[1] ? 'new since you opened it · ' : '') + 'the log of ' + projectName() + ', on your PC' : (got[1] ? got[1] + ' you have not seen · ' : '') + 'of ' + projectName()), onclick: () => openSignal(key) }, label, el('b', {}, String(got[0])));
   }).filter(Boolean));
   $('#agents').replaceChildren(...[...own.sort((a, b) => at_(a) - at_(b) || a.worker.localeCompare(b.worker)).map((w) =>
     el('button', { type: 'button', class: w.role + ' ' + w.state, title: 'Open the window of ' + w.worker + ' (' + [w.login, w.role].filter(Boolean).join(', ') + ')', onclick: () => openWorker(w) }, el('span', { class: 'light' }), w.worker, el('small', {}, doing(w)))),
