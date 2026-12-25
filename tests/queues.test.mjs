@@ -17,7 +17,7 @@ import { root } from "./help.mjs";
 
 const page = readFileSync(join(root, "web/keel.html"), "utf8");
 const lines = page.slice(page.indexOf("// <queues>"), page.indexOf("// </queues>"));
-const { queues, signalOf } = new Function(`${lines}\nreturn { queues, signalOf };`)();
+const { queues, signalOf, standing } = new Function(`${lines}\nreturn { queues, signalOf, standing: typeof standing === "function" ? standing : null };`)();
 
 const fric = (n, status, at = "2026-12-24 10:00:00") => ({ n, status, at, by: "Some-arch", text: `friction ${n}`, why: "" });
 const judged = (v, stamp, disputed) => ({ v, stamp, by: "Some-judge", rev: 7, ...(disputed ? { disputed: { by: "Some-audit", stamp: disputed } } : {}) });
@@ -88,4 +88,41 @@ test("a signal with nothing behind it on the open stack is not shown; the PC's o
 test("the page asks Arch for the open stack's own records, and names no build, file or folder for a signal", () => {
   assert.match(page, /send\('\/api\/state', \{ stack: /);
   assert.doesNotMatch(lines, /Keel|pulse|\.md|\.jsonl|\/home\//i);
+});
+
+// OWNER WORDS 12-24 23:00 (JOB-MENUS last entry): "the whole ... helm app is for the active build.. the whole ... Keel
+// app is for the active build.. neither have anything to do with the Keel build because it's not active, if I loaded
+// the Keel build then both would be on the keel data, if I loaded malbolge then that data"; "these buttons are for the
+// user to have a quick glance without having to go back to arch and hunt line by line to see the problems. the friction
+// button is correct, the verdict just dumping me into arch not so much"; "reviews.. not requests ,, mistyped".
+test("the numbers of the bar are the loaded stack's own: sections from its verdicts, tokens of its own workers, the line its own worker is on", () => {
+  const rows = [
+    { id: "E0.1", verdict: judged("pass", "2026-12-24 09:00:00") }, // section 0 is rules: nothing of it is judged
+    { id: "E1.1", verdict: judged("pass", "2026-12-24 09:00:00") }, { id: "E1.2", verdict: { ...judged("pass", "2026-12-24 09:00:00"), stale: true } },
+    { id: "E2.1" }, { id: "B1.1", verdict: judged("pass", "2026-12-24 09:00:00") },
+  ];
+  const own = [{ worker: "pulse judge", role: "judge", state: "idle" }, { worker: "pulse builder", role: "builder", state: "on", id: "E2.1" }];
+  // what the PC counted for every worker on it: [its role in an older config, CLI, in all, today]; "builder" is another build's
+  const spent = { "pulse builder": ["", "claude", 5000, 100], "pulse judge": ["", "claude", 700, 0], builder: ["builder", "claude", 99999, 9] };
+  const s = standing(rows, own, spent);
+  assert.deepEqual(s.sections, [["1", 1, 2], ["2", 0, 1]]);
+  assert.deepEqual(s.working, ["E2.1", "pulse builder"]);
+  assert.deepEqual(s.tokens, { builder: 5000, judge: 700 });
+  assert.equal(s.total, 5700);
+});
+
+test("with no records read and no worker of the stack, the bar has nothing of another build to show", () => {
+  const s = standing(null, [], { builder: ["builder", "claude", 99999, 9] });
+  assert.deepEqual([s.sections, s.working, s.tokens, s.total], [null, null, {}, 0]);
+});
+
+test("the verdicts are a log read at a glance: each judged line with its verdict, what was met, stale or disputed", () => {
+  const q = queues([{ id: "E5.1", verdict: { ...judged("progress", "2026-12-24 09:00:00", "2026-12-24 10:00:00"), met: 2, of: 3, stale: true } }, { id: "E5.2", verdict: judged("pass", "2026-12-24 09:30:00") }], [], {});
+  assert.deepEqual(q.verdicts.entries.map((e) => [e.id, e.text]), [["E5.1", "progress 2/3 · stale · disputed"], ["E5.2", "pass"]]);
+  assert.doesNotMatch(page, /key === 'verdicts'\) return openArch\(\)/);
+});
+
+test("the button is Reviews, and the bar never says its numbers are another build's", () => {
+  assert.match(page, /\['requests', 'Reviews', 'R'\]/);
+  assert.doesNotMatch(page, /counts tokens for|Your PC runs /);
 });
