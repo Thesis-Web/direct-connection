@@ -444,3 +444,19 @@ test("the page holds no wide East Asian space: a browser with no such font draws
   assert.ok(!page.includes("\u3000"), "U+3000 is in the page");
   assert.match(page, /<span id="help">[^<]*\u00a0 ·\u00a0 [^<]*<\/span>/, "the keys of the foot line are parted by plain spaces and a dot");
 });
+
+// OWNER WORDS 12-24 ~19:55: "also the git stack on keel doesn't match the project ... you set it perminitly to Keel repo..
+// it should be the same git tree arch has active????" Before, Git opened the repository of the PC's build whatever
+// project was open. BOT WORDS: "the git tree Arch has active" is read as the repository Arch has connected to the open
+// project's stack, at the branch Arch's code page shows first (Arch's own answer to `code`); it opens on its host, as
+// Git did before. The PC's own repository is used only on the project the PC runs, when Arch has none connected.
+test("Git opens the repository of the open project, as Arch has it connected, at the branch Arch shows; the PC's own only on the project it runs", () => {
+  const read = script.slice(script.indexOf("async function readGit("), script.indexOf("\n}\n", script.indexOf("async function readGit(")));
+  const open = fn("openGit");
+  assert.match(read, /send\('\/api\/code', \{ stack: id \}\)/);
+  assert.match(read, /'\/tree\/' \+ got\.branch\.split\('\/'\)\.map\(encodeURIComponent\)\.join\('\/'\)/);
+  assert.match(open, /\(archStack && projGit\) \|\| \(ours\(\) \? tick\?\.git\?\.web : ''\)/);
+  assert.match(open, /window\.open\(web, '_blank', 'noopener'\)/);
+  assert.ok(script.includes("'No git is connected to this project in Arch yet.'"));
+  assert.match(fn("readArch"), /void readGit\(\);/);
+});
