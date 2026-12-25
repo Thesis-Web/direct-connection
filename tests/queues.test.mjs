@@ -113,7 +113,7 @@ test("the numbers of the bar are the loaded stack's own: sections from its verdi
 
 test("with no records read and no worker of the stack, the bar has nothing of another build to show", () => {
   const s = standing(null, [], { builder: ["builder", "claude", 99999, 9] });
-  // null, not 0 (mended 12-24 23:25: seen in the browser trial, a zero for workers the PC never counted is a false count)
+  // null, not 0 (mended 12-24 23:05: seen in the browser trial, a zero for workers the PC never counted is a false count)
   assert.deepEqual([s.sections, s.working, s.tokens, s.total], [null, null, {}, null]);
   assert.equal(standing([], [{ worker: "new one", role: "builder", state: "on" }], { builder: ["builder", "claude", 99999, 9] }).total, null);
 });
