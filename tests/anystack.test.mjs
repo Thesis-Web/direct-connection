@@ -83,7 +83,7 @@ test("a config with no seat, no build, no repository and no stack: every agent s
   type("any one", "then: systemctl --user restart thing; cat x --pass-file y");
   await wait(1500);
   assert.equal(worker(ticks.at(-1), "any one").login, "Mill-builder");
-  // Only names leave the PC: no path, no command. MENDED 12-25 about 11:55 CST: this line also refused the NAME of the
+  // Only names leave the PC: no path, no command. MENDED 12-25 about 11:20 CST: this line also refused the NAME of the
   // stack ("Mill Two"), a bot's choice of 12-24; the name of the stack a worker signs in to must go, or a login that
   // is on two stacks shows its worker on both (seen live: Claude-audit is a login of two stacks of the owner).
   for (const one of ticks) assert.doesNotMatch(JSON.stringify(one), /SECRET-PATH|pass-file|arch-read/);
