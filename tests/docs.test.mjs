@@ -220,17 +220,21 @@ test("the PC serves its docs window at /docs, and the logs to that window alone"
   const port = await freePort();
   mkdirSync(join(home, "ledger"));
   writeFileSync(join(home, "ledger", "2027-01-15.jsonl"), ledger.map((r) => JSON.stringify(r)).join("\n") + "\n");
-  writeFileSync(join(home, "config.json"), JSON.stringify({ site: "http://127.0.0.1:9", port, build: "Try", repo: repo() }));
+  // Mended 12-25 (the docs are the loaded stack's: tests/stackdocs.test.mjs): the repository is no longer named in the
+  // config; the stack is handed with the checkout Arch names for it, and the docs are asked for that stack.
+  const dir = repo();
+  writeFileSync(join(home, "config.json"), JSON.stringify({ site: "http://127.0.0.1:9", port }));
   await run(t, "pc/direct-connection.mjs", [], { DIRECT_HOME: home, HOME: home, XDG_RUNTIME_DIR: home }, port);
   const at = `http://localhost:${port}`;
+  assert.equal((await call(`${at}/api/docshanded`, { method: "POST", body: { stack: { id: "s1", title: "Try" }, arch: null, code: { repo: dir, root: dir }, workers: ["builder-9", "judge-12", "builder-7", "orch-1"], turns: null, said: null }, headers: { origin: at } })).status, 200);
   const page = await call(`${at}/docs`);
   assert.equal(page.status, 200);
   assert.match(page.text, /<title>Docs · Direct Connection<\/title>/);
   assert.equal(page.text, readFileSync(join(import.meta.dirname, "..", "pc", "docs.html"), "utf8"));
   assert.match(page.headers.get("content-security-policy"), /frame-ancestors 'none'/);
   assert.equal(page.headers.get("x-frame-options"), "DENY");
-  assert.equal((await call(`${at}/api/docs`, { method: "POST", body: {}, headers: { origin: "https://exnulla.com" } })).status, 403);
-  const got = await call(`${at}/api/docs`, { method: "POST", body: {}, headers: { origin: at } });
+  assert.equal((await call(`${at}/api/docs`, { method: "POST", body: { stack: "s1" }, headers: { origin: "https://exnulla.com" } })).status, 403);
+  const got = await call(`${at}/api/docs`, { method: "POST", body: { stack: "s1" }, headers: { origin: at } });
   assert.equal(got.status, 200);
   assert.deepEqual(got.json.runs.map((r) => r.id), ["T1", "T2"]);
   const of = (key) => got.json.logs.find((l) => l.key === key);
@@ -257,16 +261,19 @@ test("the docs window: a run or a line is one click to it in every log, kept in 
 test("Keel's turns and flags handed by the site of this PC are kept on the PC and read into the logs", async (t) => {
   const home = folder();
   const port = await freePort();
-  writeFileSync(join(home, "config.json"), JSON.stringify({ site: "http://127.0.0.1:9", port, build: "Try", repo: repo() }));
+  // Mended 12-25 (tests/stackdocs.test.mjs): the turns are handed WITH their stack and kept a stack apart
+  // (docs-<stack id>.json, not docs-handed.json); the checkout is the one Arch names, not one of the config.
+  const dir = repo();
+  writeFileSync(join(home, "config.json"), JSON.stringify({ site: "http://127.0.0.1:9", port }));
   await run(t, "pc/direct-connection.mjs", [], { DIRECT_HOME: home, HOME: home, XDG_RUNTIME_DIR: home }, port);
   const at = `http://localhost:${port}`;
-  const handed = { turns: [parseSheet(turn3, 3), { ...parseSheet(turn2, 2), block: "E1.8" }], said };
+  const handed = { stack: { id: "s1", title: "Try" }, arch: null, code: { repo: dir, root: dir }, workers: [], turns: [parseSheet(turn3, 3), { ...parseSheet(turn2, 2), block: "E1.8" }], said };
   assert.equal((await call(`${at}/api/docshanded`, { method: "POST", body: handed, headers: { origin: "https://exnulla.com" } })).status, 403);
-  assert.equal((await call(`${at}/api/docshanded`, { method: "POST", body: { turns: "no" }, headers: { origin: at } })).status, 409);
-  assert.equal((await call(`${at}/api/docshanded`, { method: "POST", body: { turns: [{ turn: 1, block: "x", tasks: [{ role: "orch", task: "t", ticked: "not a time", by: null }] }] }, headers: { origin: at } })).status, 409);
+  assert.equal((await call(`${at}/api/docshanded`, { method: "POST", body: { ...handed, turns: "no" }, headers: { origin: at } })).status, 409);
+  assert.equal((await call(`${at}/api/docshanded`, { method: "POST", body: { ...handed, turns: [{ turn: 1, block: "x", tasks: [{ role: "orch", task: "t", ticked: "not a time", by: null }] }] }, headers: { origin: at } })).status, 409);
   assert.equal((await call(`${at}/api/docshanded`, { method: "POST", body: handed, headers: { origin: at } })).status, 200);
-  assert.equal(statSync(join(home, "docs-handed.json")).mode & 0o777, 0o600);
-  const got = await call(`${at}/api/docs`, { method: "POST", body: {}, headers: { origin: at } });
+  assert.equal(statSync(join(home, "docs-s1.json")).mode & 0o777, 0o600);
+  const got = await call(`${at}/api/docs`, { method: "POST", body: { stack: "s1" }, headers: { origin: at } });
   assert.deepEqual(got.json.runs.map((r) => [r.id, r.block]), [["T1", "E1.7"], ["T2", "E1.8"], ["T3", "E1.7"]]);
   assert.deepEqual(got.json.logs.find((l) => l.key === "drift").rows.map((r) => r.who), ["observer-3"]);
   assert.equal(got.json.site, "http://127.0.0.1:9");
@@ -308,9 +315,11 @@ test("the Access log is Arch's access log of the stack: each row keyed on the ru
   assert.match(none.none, /Arch build 57/);
 });
 
-test("the PC reads Arch's access log of its stack with its own reader login", () => {
+// Mended 12-25 (tests/stackdocs.test.mjs): the PC had ONE reader login, of one stack named in its config; the access log
+// of the loaded stack is read by the Helm with the visitor's own sign-in and handed, so the PC asks Arch for none.
+test("the PC asks Arch for no access log itself: the loaded stack's comes with what the Helm hands", () => {
   const pc = readFileSync(join(import.meta.dirname, "../pc/direct-connection.mjs"), "utf8");
-  assert.match(pc, /archPost\("access", \{ stack: archIn\.id \}\)/);
+  assert.doesNotMatch(pc, /archPost\("access"/);
 });
 
 // OWNER WORDS 12-23 22:5x (verbatim in ~/keel-panel/JOB-MENUS.md): "I click on a log and can't get back to the list of

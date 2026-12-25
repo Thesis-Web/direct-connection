@@ -81,12 +81,15 @@ test("the PC makes the pack of a run for its docs window alone, with the diffs o
   writeFileSync(join(repo, "work.txt"), "THE-WORK-OF-THE-RUN\n");
   git("add", ".");
   git("commit", "-q", "-m", "E1.7: built");
-  writeFileSync(join(home, "config.json"), JSON.stringify({ site: "http://127.0.0.1:9", port, build: "Try", repo }));
+  // Mended 12-25 (the docs are the loaded stack's: tests/stackdocs.test.mjs): the pack is of a run of a STACK, whose
+  // checkout is the one Arch names for it; no repository is named in the config.
+  writeFileSync(join(home, "config.json"), JSON.stringify({ site: "http://127.0.0.1:9", port }));
   await run(t, "pc/direct-connection.mjs", [], { DIRECT_HOME: home, HOME: home, XDG_RUNTIME_DIR: home }, port);
   const at = `http://localhost:${port}`;
-  assert.equal((await call(`${at}/api/pack`, { method: "POST", body: { run: "T1" }, headers: { origin: "https://exnulla.com" } })).status, 403);
-  assert.equal((await call(`${at}/api/pack`, { method: "POST", body: { run: "T9" }, headers: { origin: at } })).status, 409);
-  const got = await call(`${at}/api/pack`, { method: "POST", body: { run: "T1" }, headers: { origin: at } });
+  assert.equal((await call(`${at}/api/docshanded`, { method: "POST", body: { stack: { id: "s1", title: "Try" }, arch: null, code: { repo, root: repo }, workers: [], turns: null, said: null }, headers: { origin: at } })).status, 200);
+  assert.equal((await call(`${at}/api/pack`, { method: "POST", body: { stack: "s1", run: "T1" }, headers: { origin: "https://exnulla.com" } })).status, 403);
+  assert.equal((await call(`${at}/api/pack`, { method: "POST", body: { stack: "s1", run: "T9" }, headers: { origin: at } })).status, 409);
+  const got = await call(`${at}/api/pack`, { method: "POST", body: { stack: "s1", run: "T1" }, headers: { origin: at } });
   assert.equal(got.status, 200);
   assert.deepEqual(checkPack(got.json), { ok: true, bad: [] });
   assert.deepEqual(got.json.parts.diffs.data.map((d) => d.subject), ["E1.7: built"]);
