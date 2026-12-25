@@ -115,3 +115,38 @@ test("a sign-in that names the open stack with a login taken away there, or one 
 test("a tick that names no stack is filed by the login alone, as before", () => {
   assert.deepEqual(names(filed(pc, levelsBy(pulse), false, mie).own), ["pulse builder", "pulse judge", "pulse tester", "shared"]);
 });
+
+// OWNER WORDS 12-25 11:07: "if I switch builds the site should switch the data to the new active build stack.. i.e. right
+// now pulse ... is active so all the docs, workers, handlers displayed and served should be for that build stack, if I
+// changed to Keel, or malbolge the helm and keel data served would be the data for those buildsstacks respectively".
+// BOT WORDS: a stack that is loaded and not being built now still has its workers: the ones the PC knows (it holds their
+// count, `spent[name] = [role, CLI, in all, today, login, stack]`) that do not run. Keel's page shows them on their own
+// stack as not running, with their tokens, as the Helm does; never on another stack, and never as signed in.
+const { goneOf } = new Function(`${lines}\nreturn { goneOf };`)();
+const spent = { "pulse builder": ["", "claude", 9, 9, "Pulse-builder", "Pulse"], "mill builder": ["", "claude", 500, 0, "Mill-builder", "Mill"], "mill judge": ["", "claude", 70, 0, "Both-audit", "Mill"], "nobody": ["", "claude", 5, 0, "", ""] };
+
+test("a worker the PC knows that does not run now is of the stack its last sign-in named, there as not running", () => {
+  const live = [{ worker: "pulse builder", login: "Pulse-builder", stack: "Pulse", state: "on" }];
+  const gone = goneOf(spent, live);
+  assert.deepEqual(names(gone), ["mill builder", "mill judge", "nobody"], "one that runs is not in it");
+  assert.ok(gone.every((one) => one.state === "off"));
+  assert.deepEqual(gone.find((one) => one.worker === "mill judge"), { worker: "mill judge", login: "Both-audit", stack: "Mill", state: "off" });
+  const onMill = filed(gone, levelsBy(mill), false, { id: "m1", title: "Mill" }), onPulse = filed(gone, levelsBy(pulse), false, { id: "p1", title: "Pulse" });
+  assert.deepEqual(names(onMill.own), ["mill builder", "mill judge"]);
+  assert.equal(onMill.own.find((one) => one.worker === "mill judge").role, "judge", "its level is its login's on the stack");
+  assert.deepEqual(onPulse.own, [], "a login of both stacks whose sign-in named the other stack is not of this one");
+  assert.deepEqual(goneOf(null, live), []);
+  assert.deepEqual(names(goneOf(spent, null)), ["mill builder", "mill judge", "nobody", "pulse builder"]);
+});
+
+test("the page files the not-running workers of the open stack after the running ones, words them, and never opens a window or a sign-in for one", () => {
+  assert.match(page, /const sorted = \(\) => \{[^\n]*filed\(on \? tick\?\.workers : \[\], logins, false, archStack\)[^\n]*goneOf\(tick\?\.spent, tick\?\.workers\)[^\n]*\};/);
+  const stateWord = new Function(`${/^const stateWord = .*$/m.exec(page)[0]}\nreturn stateWord;`)();
+  assert.equal(stateWord({ state: "off" }), "not running");
+  assert.equal(stateWord({ state: "idle" }), "idle");
+  assert.equal(stateWord(undefined), "not running");
+  // its button opens the PC's own window at its Start (the user presses there), never the window of a worker that does not run
+  assert.match(page, /const openWorker = \(w\) => w\.state === 'off' \? openHere\('\/#start=' \+ encodeURIComponent\(w\.worker\)/);
+  assert.match(page, /pane\.open\.hidden = !w \|\| w\.state === 'off';/);
+  assert.match(page, /find\(\(w\) => w\.login === u\.name && w\.state !== 'off'\)/, "a login is 'signed in' only by a worker that runs");
+});
