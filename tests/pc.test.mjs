@@ -31,11 +31,8 @@ async function pc(t, more = {}) {
   t.after(() => site.close());
   const home = folder();
   const port = await freePort();
-  writeFileSync(join(home, "friction.md"), "### first SECRET-TEXT-OF-A-LOG\nbody\n### second\nbody\n");
-  writeFileSync(
-    join(home, "config.json"),
-    JSON.stringify({ site: `http://127.0.0.1:${sitePort}`, port, build: "Try", type: true, logs: { friction: { label: "Friction", path: join(home, "friction.md"), entry: "^### (.*)" } }, ...more }),
-  );
+  // Mended 12-25 12:34 CST (tests/oldconfig.test.mjs): the config is the site and the port; it named a build and a log file before.
+  writeFileSync(join(home, "config.json"), JSON.stringify({ site: `http://127.0.0.1:${sitePort}`, port, ...more }));
   const env = { DIRECT_HOME: home, HOME: home, XDG_RUNTIME_DIR: home };
   await run(t, "pc/direct-connection.mjs", [], env, port);
   const at = `http://localhost:${port}`;
@@ -100,12 +97,12 @@ test("the tick holds lights and counts, and no text of a log, a screen or a prom
   // been quiet.
   // Mended 12-23 for the Helm's token watch (OWNER WORDS 20:34: "all the features of my token watch there"): the tick
   // also holds "watch", the figures of every session on this PC (numbers and names only, tests/watch.test.mjs).
-  assert.deepEqual(Object.keys(first.body).sort(), ["build", "git", "logs", "port", "reread", "signals", "since", "spent", "stack", "tokens", "version", "watch", "workers", "working"]);
+  // Mended 12-25 12:34 CST (owner 12-24 23:00: "the whole ... Keel app is for the active build"; tests/oldconfig.test.mjs):
+  // the tick names no build, no date typed in a file, no log file, no repository and no Arch sign-in of the PC: build,
+  // git, reread, signals, since, stack, tokens (by role) and working are gone. No page read them any more.
+  assert.deepEqual(Object.keys(first.body).sort(), ["logs", "port", "spent", "version", "watch", "workers"]);
   assert.deepEqual(Object.keys(first.body.watch).sort(), ["limits", "now", "rows", "shells", "total"]);
-  assert.equal(first.body.build, "Try");
   assert.equal(first.body.version, versionOf(codeOf(join(import.meta.dirname, "..", "pc"))));
-  assert.deepEqual(first.body.signals.friction, [2, 0]);
-  assert.ok(!JSON.stringify(first.body).includes("SECRET-TEXT"));
   for (const worker of first.body.workers) {
     // Mended 12-24 about 21:30 (owner, "THE BIG MISS": "those workers are cred's into that stack,, they are tied to it"): each
     // worker also names the Arch login it signs in with ("login": the name only), tests/anystack.test.mjs.
@@ -113,49 +110,11 @@ test("the tick holds lights and counts, and no text of a log, a screen or a prom
   }
 });
 
-// Owner, 12-23: "on the keel site with pc connected the git tab doesn't work". His build's origin is an ssh host
-// alias (git@github.com-<alias>:Owner/Repo.git); the tick carried no GitHub address for it, so the tab said none.
-test("the Git tab gets the GitHub address from an ssh host alias, an ssh, an https address; none for another host", async (t) => {
-  const forms = [
-    ["git@github.com-thesisweb:Acme/Build.git", "https://github.com/Acme/Build"],
-    ["git@github.com:Acme/Build.git", "https://github.com/Acme/Build"],
-    ["ssh://git@github.com/Acme/Build.git", "https://github.com/Acme/Build"],
-    ["https://github.com/Acme/Build", "https://github.com/Acme/Build"],
-    ["git@gitlab.com:Acme/Build.git", ""],
-  ];
-  for (const [remote, web] of forms) {
-    const repo = folder();
-    const g = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { stdio: "ignore" });
-    g("init", "-q", "-b", "main");
-    g("commit", "-q", "--allow-empty", "-m", "first");
-    g("remote", "add", "origin", remote);
-    const { at, own, ticks } = await pc(t, { repo });
-    await call(`${at}/api/pair`, { method: "POST", body: { code: "c1" }, headers: own });
-    const [first] = await ticks();
-    assert.equal(first.body.git?.web, web, remote);
-    assert.equal(first.body.git?.branch, "main", remote);
-  }
-});
-
-test("a log is read here, and what is new is counted until it is opened", async (t) => {
-  const { at, own, home, ticks } = await pc(t);
-  await call(`${at}/api/pair`, { method: "POST", body: { code: "c1" }, headers: own });
-  await ticks();
-  writeFileSync(join(home, "friction.md"), "### first\n### second\n### third\n");
-  let last;
-  for (let i = 0; i < 80; i += 1) {
-    last = (await ticks()).at(-1).body.signals.friction;
-    if (last[0] === 3) break;
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  assert.deepEqual(last, [3, 1]);
-  await call(`${at}/api/seen`, { method: "POST", body: { signal: "friction" }, headers: own });
-  for (let i = 0; i < 40 && last[1] !== 0; i += 1) {
-    await new Promise((done) => setTimeout(done, 100));
-    last = (await ticks()).at(-1).body.signals.friction;
-  }
-  assert.deepEqual(last, [3, 0]);
-});
+// Taken out 12-25 12:34 CST, two tests of the one build an older config named (tests/oldconfig.test.mjs holds that none
+// of it is read): "the Git tab gets the GitHub address from an ssh host alias ..." (the tick's `git`, read from
+// config.repo: since 12-24 the Git tab asks Arch for the open stack's repository, and tests/buildlogs.test.mjs holds the
+// forms of an address in `named`), and "a log is read here, and what is new is counted until it is opened" (a log file
+// named in config.logs: the logs are the loaded stack's own, in the docs of this PC, tests/buildlogs.test.mjs).
 
 test("--unit prints a systemd user unit that starts this PC half with the PC, and writes nothing", async () => {
   const { spawnSync } = await import("node:child_process");
@@ -171,51 +130,7 @@ test("--unit prints a systemd user unit that starts this PC half with the PC, an
   assert.deepEqual(readdirSync(home), []);
 });
 
-// Owner, 12-23 (his list): "verdict button- could it not be a log of the verdicts like everything else? I couldn't get
-// to the actual verdicts with the current flow we have." The PC reads them from Arch with its own sign-in and shows them
-// as a log here, each with the way to its line in Arch; the site still gets the count only.
-test("the verdicts are read from Arch on this PC and shown as a log here; the tick holds their count only", async (t) => {
-  const archPort = await freePort();
-  const arch = createServer(async (req, res) => {
-    for await (const _ of req);
-    const rows = [
-      { id: "E1.1", text: "first", verdict: { v: "pass", met: 3, of: 3, by: "judge-1", rev: 6, stamp: "2026-12-23 10:00:00" } },
-      { id: "E1.2", text: "second", verdict: { v: "fail", by: "judge-1", rev: 7, stamp: "2026-12-23 11:00:00", stale: true, marked: { why: "SECRET-WHY" } } },
-      { id: "E1.3", text: "third" },
-      { id: "B1", text: "not a spec line" },
-    ];
-    const answers = { "/api/login": { token: "arch-token", stacks: [{ id: "s1", title: "Mill" }] }, "/api/revision": { rev: 7 }, "/api/state": { rev: 7, rows } };
-    res.writeHead(answers[req.url] ? 200 : 404, { "content-type": "application/json" });
-    res.end(JSON.stringify(answers[req.url] ?? {}));
-  }).listen(archPort, "127.0.0.1");
-  t.after(() => arch.close());
-  const passFile = join(folder(), "pass");
-  writeFileSync(passFile, "reader-password-123\n");
-  const archUrl = `http://127.0.0.1:${archPort}`;
-  const { at, own, ticks } = await pc(t, { arch: { url: archUrl, stack: "Mill", user: "reader", passFile } });
-  await call(`${at}/api/pair`, { method: "POST", body: { code: "c1" }, headers: own });
-  let last;
-  for (let i = 0; i < 80; i += 1) {
-    last = (await ticks()).at(-1).body;
-    if (last.signals.verdicts) break;
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  assert.deepEqual(last.signals.verdicts, [2, 0]);
-  assert.ok(!JSON.stringify(last).includes("SECRET-WHY") && !JSON.stringify(last).includes("judge-1"));
-  // What the window of the log reads: the first message of the stream of this PC.
-  const answer = await fetch(`${at}/api/stream`);
-  const reader = answer.body.getReader();
-  let text = "";
-  while (!text.includes("\n\n")) text += new TextDecoder().decode((await reader.read()).value);
-  await reader.cancel();
-  const things = new Map(JSON.parse(text.split("\n").find((line) => line.startsWith("data: ")).slice(6)));
-  const log = things.get("signal:verdicts");
-  assert.equal(log.label, "Verdicts");
-  assert.equal(log.n, 2);
-  assert.deepEqual(log.entries.map((e) => e.at), ["2026-12-23T10:00:00Z", "2026-12-23T11:00:00Z"]);
-  assert.match(log.entries[0].text, /E1\.1.*pass 3\/3/);
-  assert.match(log.entries[1].text, /E1\.2.*fail.*stale/);
-  assert.match(log.entries[1].more, /judge-1.*r7/);
-  // Arch opens a stack by its id; it has no way yet to open at one line, so the line is named in the entry.
-  assert.equal(log.entries[1].link, `${archUrl}/arch/#stack=s1`);
-});
+// Taken out 12-25 12:34 CST: "the verdicts are read from Arch on this PC and shown as a log here" (the PC signed in to
+// ONE stack with a reader login typed in its config). The verdicts of the loaded stack are a card on the page and a
+// log in the docs of this PC, handed by the page with the visitor's own sign-in (tests/queues.test.mjs,
+// tests/stackdocs.test.mjs); the PC signs in to no Arch on its own (tests/oldconfig.test.mjs).

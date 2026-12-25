@@ -28,7 +28,9 @@ const type = (seat, text) => {
 };
 
 // A site that keeps the ticks, and a PC half with its own folder and config; the seats are opened before it starts.
-async function pcWith(t, config, seats) {
+// Mended 12-25 12:34 CST (tests/oldconfig.test.mjs): no test here names its seats in the config any more (a worker is
+// any agent session in a tmux window); `known` is what the PC's own file holds of workers that ran here before.
+async function pcWith(t, config, seats, known) {
   const sitePort = await freePort();
   const ticks = [];
   const site = createServer(async (req, res) => {
@@ -42,7 +44,8 @@ async function pcWith(t, config, seats) {
   const dir = folder(), port = await freePort();
   mkdirSync(join(home, ".claude", "sessions"), { recursive: true });
   writeFileSync(join(dir, "key.json"), JSON.stringify({ key: "the-key-of-this-pc", account: "acme" }));
-  writeFileSync(join(dir, "config.json"), JSON.stringify({ site: `http://127.0.0.1:${sitePort}`, port, build: "Try", type: true, since: "2026-01-01T00:00:00Z", ...config }));
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ site: `http://127.0.0.1:${sitePort}`, port, ...config }));
+  if (known) writeFileSync(join(dir, "workers.json"), JSON.stringify(known));
   for (const [seat, ...command] of seats) {
     tmux("new-session", "-d", "-s", seat, "-c", home, "-x", "100", "-y", "30", ...command);
     for (let i = 0; i < 50 && !tmux("capture-pane", "-p", "-t", `=${seat}:`).trim(); i += 1) await wait(100);
@@ -64,7 +67,7 @@ const worker = (tick, name) => tick.workers.find((w) => w.worker === name);
 // Claude Code makes the folder of a project's logs at the first prompt in it: a seat begun in a folder that had no log
 // when the PC half started, or in a new one, is read as one in a folder that had logs.
 test("the log of a seat is read also when its folder had none at the start of the PC half, or was made after", async (t) => {
-  const { last } = await pcWith(t, { seats: [{ seat: "early", role: "builder" }, { seat: "late", role: "judge" }] }, [["early", process.execPath, fake, "--name", "early"]]);
+  const { last } = await pcWith(t, {}, [["early", process.execPath, fake, "--name", "early"]]);
   type("early", "hello");
   await last((one) => one.spent.early?.[2] === 15, "the tokens of a seat whose folder had no log at the start");
   tmux("new-session", "-d", "-s", "late", "-c", home, "-x", "100", "-y", "30", process.execPath, fake, "--name", "late", "--project", "-later");
@@ -74,7 +77,7 @@ test("the log of a seat is read also when its folder had none at the start of th
 });
 
 test("a seat of Claude Code stopped by a limit, a lost line or an error: the tick says stopped and why in a word, never the text", async (t) => {
-  const { ticks, last } = await pcWith(t, { seats: [{ seat: "lim", role: "builder" }] }, [["lim", process.execPath, fake, "--name", "lim"]]);
+  const { ticks, last } = await pcWith(t, {}, [["lim", process.execPath, fake, "--name", "lim"]]);
   await last((one) => worker(one, "lim"), "the seat shows");
   type("lim", "hello");
   let tick = await last((one) => worker(one, "lim")?.state === "idle" && one.spent.lim?.[2] === 15, "it answered");
@@ -97,7 +100,7 @@ test("a seat of Claude Code stopped by a limit, a lost line or an error: the tic
 });
 
 test("a seat of Codex stopped by a limit reached: stopped, why limit; a new turn ends the stop", async (t) => {
-  const { ticks, last } = await pcWith(t, { seats: [{ seat: "cz", role: "judge", cli: "codex" }] }, [["cz", process.execPath, join(root, "tests", "cli", "codex.mjs")]]);
+  const { ticks, last } = await pcWith(t, {}, [["cz", process.execPath, join(root, "tests", "cli", "codex.mjs")]]);
   await last((one) => worker(one, "cz")?.state === "on", "Codex works");
   type("cz", "limit");
   const tick = await last((one) => worker(one, "cz")?.state === "stopped", "stopped by a limit reached");
@@ -112,7 +115,7 @@ test("a seat of Codex stopped by a limit reached: stopped, why limit; a new turn
 // can press it.
 const said = (seat) => (existsSync(join(home, `said-${seat}.txt`)) ? readFileSync(join(home, `said-${seat}.txt`), "utf8").trim().split("\n") : []);
 test("Restart by hand types continue into a stopped worker; one that is not stopped is refused", async (t) => {
-  const { last, at } = await pcWith(t, { seats: [{ seat: "rh", role: "builder" }] }, [["rh", process.execPath, fake, "--name", "rh"]]);
+  const { last, at } = await pcWith(t, {}, [["rh", process.execPath, fake, "--name", "rh"]]);
   const post = (path, body, origin = at) => call(`${at}/api/${path}`, { method: "POST", body, headers: { origin } });
   type("rh", "hello");
   await last((one) => worker(one, "rh")?.state === "idle" && one.spent.rh?.[2] === 15, "it answered");
@@ -132,7 +135,7 @@ test("Restart by hand types continue into a stopped worker; one that is not stop
 // line: a minute after it, then 2, 4 ... up to 32 minutes while it fails, from 1 again after an answer (BOT WORDS). Another
 // error: never by itself, as starting again does not mend it. The tick says when ("again", ms).
 test("auto restart: continue when the limit resets, and after a lost line; never by itself after another error", async (t) => {
-  const { last } = await pcWith(t, { restart: "auto", seats: [{ seat: "ra", role: "builder" }] }, [["ra", process.execPath, fake, "--name", "ra"]]);
+  const { last } = await pcWith(t, { restart: "auto" }, [["ra", process.execPath, fake, "--name", "ra"]]);
   await last((one) => worker(one, "ra"), "the seat shows");
   type("ra", "limit");
   let tick = await last((one) => worker(one, "ra")?.state === "stopped", "stopped by a limit");
@@ -152,9 +155,8 @@ test("auto restart: continue when the limit resets, and after a lost line; never
 
 // Stop: a worker's CLI is ended from its window on the PC (BOT WORDS: Esc ends its turn, then its process is ended; the
 // user presses it there). Start opens it again.
-test("Stop ends a worker's CLI, Claude Code or another; Start opens it again; a seat not of this build is refused", async (t) => {
-  const seats = [{ seat: "st", role: "builder" }, { seat: "sx", role: "judge", cli: "codex" }];
-  const { last, at } = await pcWith(t, { start: [process.execPath, fake, "--name", "{seat}"], seats }, [["st", process.execPath, fake, "--name", "st"], ["sx", process.execPath, join(root, "tests", "cli", "codex.mjs")]]);
+test("Stop ends a worker's CLI, Claude Code or another; Start opens it again; a name that is no worker here is refused", async (t) => {
+  const { last, at } = await pcWith(t, {}, [["st", process.execPath, fake, "--name", "st"], ["sx", process.execPath, join(root, "tests", "cli", "codex.mjs")]]);
   const post = (path, body, origin = at) => call(`${at}/api/${path}`, { method: "POST", body, headers: { origin } });
   const lives = (seat) => {
     try {
@@ -168,7 +170,8 @@ test("Stop ends a worker's CLI, Claude Code or another; Start opens it again; a 
   assert.equal((await post("stop", { worker: "st" }, "https://exnulla.com")).status, 403);
   const stranger = await post("stop", { worker: "other" });
   assert.equal(stranger.status, 409);
-  assert.match(stranger.json.error, /not a seat of this build/);
+  // Mended 12-25 12:34 CST: the words were "not a seat of this build" (a seat list of one build); Start now opens it as it last ran.
+  assert.match(stranger.json.error, /No living worker named other/);
   const got = await post("stop", { worker: "st" });
   assert.equal(got.status, 200, got.text);
   await last((one) => !worker(one, "st"), "Claude Code is stopped");
@@ -193,7 +196,9 @@ test("a seat that goes on with a log already read (--resume) is read once more, 
     { type: "custom-title", customTitle: "back", sessionId: old },
     { type: "assistant", sessionId: old, timestamp: new Date().toISOString(), message: { id: "m1", model: "fake", usage: { input_tokens: 10, output_tokens: 5 }, content: [] } },
   ].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
-  const { last, at } = await pcWith(t, { seats: [{ seat: "back", role: "builder" }] }, []);
+  // Mended 12-25 12:34 CST: the earlier log is the worker's because the PC kept its session when it ran (workers.json),
+  // not because its title is a seat of a config.
+  const { last, at } = await pcWith(t, {}, [], { back: { login: "", stack: "", sessions: [old] } });
   await last((one) => one.spent.back?.[2] === 15, "the earlier log of the seat is counted");
   tmux("new-session", "-d", "-s", "back", "-c", home, "-x", "100", "-y", "30", process.execPath, fake, "--name", "back", "--resume", old);
   const tick = await last((one) => worker(one, "back"), "the seat shows, gone on with");

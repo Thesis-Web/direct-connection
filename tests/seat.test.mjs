@@ -125,13 +125,13 @@ test("the same from the command line, with the exit codes of the old scripts", a
   assert.equal(cli("nonsense").status, 2);
 });
 
-test("from the window on the PC: its own page only, a seat of its config only", async (t) => {
+test("from the window on the PC: its own page only, a worker this PC knows only", async (t) => {
   const port = await freePort();
   const dir = folder();
-  writeFileSync(
-    join(dir, "config.json"),
-    JSON.stringify({ site: "http://127.0.0.1:9", port, type: true, seats: [{ seat: "s-http", role: "builder" }], start: [process.execPath, fake, "--name", "{seat}"] }),
-  );
+  // Mended 12-25 12:34 CST (tests/oldconfig.test.mjs): the PC knows the worker and how it ran from its own file
+  // (workers.json: its command, its folder), not from a seat and a start command typed in the config.
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ site: "http://127.0.0.1:9", port }));
+  writeFileSync(join(dir, "workers.json"), JSON.stringify({ "s-http": { login: "", stack: "", sessions: [], run: [process.execPath, fake, "--name", "s-http"] } }));
   await run(t, "pc/direct-connection.mjs", [], { DIRECT_HOME: dir, XDG_RUNTIME_DIR: dir }, port);
   const at = `http://localhost:${port}`;
   const post = (path, body, origin = at) => call(`${at}/api/${path}`, { method: "POST", body, headers: origin ? { origin } : {} });
@@ -141,7 +141,7 @@ test("from the window on the PC: its own page only, a seat of its config only", 
   }
   const stranger = await post("start", { worker: "s-good" });
   assert.equal(stranger.status, 409);
-  assert.match(stranger.json.error, /not a seat of this build/);
+  assert.match(stranger.json.error, /has not run on this PC/); // mended 12-25: it was "not a seat of this build"
   assert.equal((await post("start", { worker: "s-http" })).status, 200);
   await until(() => screenOf("s-http").includes("? for shortcuts"), "the seat did not start");
   assert.match((await post("clear", { worker: "s-http", handler: "~/x\ny.md" })).json.error, /one line/);

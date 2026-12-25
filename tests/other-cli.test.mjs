@@ -36,8 +36,9 @@ test("a worker of Codex and one of Ollama: each its CLI, its light, its tokens o
   const port = await freePort();
   mkdirSync(join(home, ".claude", "sessions"), { recursive: true });
   writeFileSync(join(home, "key.json"), JSON.stringify({ key: "the-key-of-this-pc", account: "acme" }));
-  writeFileSync(join(home, "config.json"), JSON.stringify({ site: `http://127.0.0.1:${sitePort}`, port, build: "Try", type: true, since: "2026-01-01T00:00:00Z",
-    seats: [{ seat: "cx", role: "builder", cli: "codex" }, { seat: "ol", role: "judge", cli: "ollama" }] }));
+  writeFileSync(join(home, "config.json"), JSON.stringify({ site: `http://127.0.0.1:${sitePort}`, port }));
+  // Mended 12-25 12:34 CST (tests/oldconfig.test.mjs): no seat of a config names the CLI of a worker any more: the PC
+  // knows the process of a CLI in a tmux window by itself, and a worker has no role on the PC (its level is its login's).
   for (const [seat, file] of [["cx", "codex.mjs"], ["ol", "ollama.mjs"]]) tmux("new-session", "-d", "-s", seat, "-c", home, "-x", "100", "-y", "30", process.execPath, join(root, "tests", "cli", file));
   await run(t, "pc/direct-connection.mjs", [], env, port);
   const last = async (check, what) => {
@@ -53,12 +54,11 @@ test("a worker of Codex and one of Ollama: each its CLI, its light, its tokens o
   // Codex: working by its log (a turn begun), its tokens from its log: new input 1000 - 400 read again, and 50 out.
   let tick = await last((one) => worker(one, "cx") && worker(one, "ol"), "both workers show");
   // Mended 12-24 about 21:30: each worker of the tick also names its Arch login (tests/anystack.test.mjs); none is read for another CLI yet.
-  assert.deepEqual({ ...worker(tick, "cx"), quiet: 0, window: 0 }, { worker: "cx", role: "builder", kind: "tmux", cli: "codex", id: "", step: 0, window: 0, quiet: 0, state: "on", login: "", stack: "" }); // 12-25: the tick names the stack of a sign-in too (none here)
+  assert.deepEqual({ ...worker(tick, "cx"), quiet: 0, window: 0 }, { worker: "cx", role: "", kind: "tmux", cli: "codex", id: "", step: 0, window: 0, quiet: 0, state: "on", login: "", stack: "" }); // 12-25: the tick names the stack of a sign-in too (none here)
   tick = await last((one) => one.spent.cx, "the tokens of Codex are counted");
-  assert.deepEqual(tick.spent.cx, ["builder", "codex", 650, 650, "", ""]); // 12-25: its login and stack stand after the counts (none here)
-  assert.equal(tick.tokens.builder, 650);
+  assert.deepEqual(tick.spent.cx, ["", "codex", 650, 650, "", ""]); // 12-25: its login and stack stand after the counts (none here)
   // Ollama writes no log of its tokens: not logged, never 0. Its light is its screen: still, so idle.
-  assert.deepEqual(tick.spent.ol, ["judge", "ollama", null, null, "", ""]); // 12-25: as above
+  assert.deepEqual(tick.spent.ol, ["", "ollama", null, null, "", ""]); // 12-25: as above
   tick = await last((one) => worker(one, "ol")?.state === "idle", "Ollama is idle while its screen is still");
   assert.equal(worker(tick, "ol").cli, "ollama");
   // A line typed to Ollama: its screen moves, so it is working; then still again.
@@ -82,8 +82,10 @@ test("a seat of Codex is started by its own command, and cleared with /new and h
   const port = await freePort();
   const dir = folder();
   writeFileSync(join(home, "HANDLER-TRY.md"), "# a handler\n");
-  writeFileSync(join(dir, "config.json"), JSON.stringify({ site: "http://127.0.0.1:9", port, type: true,
-    seats: [{ seat: "cy", role: "builder", cli: "codex" }], clis: { codex: { start: [process.execPath, join(root, "tests", "cli", "codex.mjs")] } } }));
+  // Mended 12-25 12:34 CST (tests/oldconfig.test.mjs): the PC knows the worker from its own file, as after it ran here
+  // once (its CLI kept), not from a seat typed in the config; the start command of a CLI is still a switch of the PC.
+  writeFileSync(join(dir, "workers.json"), JSON.stringify({ cy: { login: "", stack: "", cli: "codex", sessions: [] } }));
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ site: "http://127.0.0.1:9", port, clis: { codex: { start: [process.execPath, join(root, "tests", "cli", "codex.mjs")] } } }));
   await run(t, "pc/direct-connection.mjs", [], { ...env, DIRECT_HOME: dir }, port);
   const at = `http://localhost:${port}`;
   const post = (path, body) => call(`${at}/api/${path}`, { method: "POST", body, headers: { origin: at } });
@@ -113,7 +115,7 @@ test("a seat of Codex is started by its own command, and cleared with /new and h
 test("the window of a seat of Codex shows its screen and takes a prompt and a key", async (t) => {
   const port = await freePort();
   const dir = folder();
-  writeFileSync(join(dir, "config.json"), JSON.stringify({ site: "http://127.0.0.1:9", port, type: true, seats: [{ seat: "cw", role: "builder", cli: "codex" }] }));
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ site: "http://127.0.0.1:9", port }));
   tmux("new-session", "-d", "-s", "cw", "-c", home, "-x", "100", "-y", "30", process.execPath, join(root, "tests", "cli", "codex.mjs"));
   await run(t, "pc/direct-connection.mjs", [], { ...env, DIRECT_HOME: dir }, port);
   const at = `http://localhost:${port}`;
@@ -151,7 +153,7 @@ test("the window of a seat of Codex shows its screen and takes a prompt and a ke
 test("a handler handed as text is kept in a file of this PC, named plainly, and handed with the same one line", async (t) => {
   const port = await freePort();
   const dir = folder();
-  writeFileSync(join(dir, "config.json"), JSON.stringify({ site: "http://127.0.0.1:9/", port, type: true, seats: [{ seat: "ch", role: "builder", cli: "codex" }] }));
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ site: "http://127.0.0.1:9/", port }));
   tmux("new-session", "-d", "-s", "ch", "-c", home, "-x", "120", "-y", "30", process.execPath, join(root, "tests", "cli", "codex.mjs"));
   await run(t, "pc/direct-connection.mjs", [], { ...env, DIRECT_HOME: dir }, port);
   const at = `http://localhost:${port}`;
@@ -161,7 +163,8 @@ test("a handler handed as text is kept in a file of this PC, named plainly, and 
   const first = await Promise.race([reader.read(), wait(5000).then(() => null)]);
   stop.abort();
   assert.ok(first && !first.done, "the stream answered");
-  assert.match(new TextDecoder().decode(first.value), /"build",\{[^}]*"site":"http:\/\/127\.0\.0\.1:9"/);
+  // Mended 12-25 12:34 CST: the thing that tells a window the site of this PC is named "pc"; it was "build" and held a build's name.
+  assert.match(new TextDecoder().decode(first.value), /"pc",\{[^}]*"site":"http:\/\/127\.0\.0\.1:9"/);
   tmux("send-keys", "-t", "=ch:", "-l", "done");
   tmux("send-keys", "-t", "=ch:", "Enter");
   await wait(2000);

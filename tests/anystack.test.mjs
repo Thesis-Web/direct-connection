@@ -96,14 +96,17 @@ test("a config with no seat, no build, no repository and no stack: every agent s
   assert.equal(earlier.status, 200);
 });
 
-test("the config of before still works: its seats keep the role it gives them, and a session it does not name shows beside them", async (t) => {
+// Mended 12-25 12:34 CST: this test held that a seat of the config of before "keeps the role it gives" and that the tick
+// names the config's build (a bot's choice of 12-24, while the pages still read them). Nothing reads them now, and item 7
+// of the hand-off takes them out: the config of before still starts the half, and its seats are sessions like any other.
+test("the config of before still works: its seats are sessions like any other, and a session it does not name shows beside them", async (t) => {
   const { last } = await pcWith(t, { build: "Try", since: "2026-01-01T00:00:00Z", seats: [{ seat: "old builder", role: "builder" }] }, ["old builder", "new comer"]);
   type("new comer", "sign Other-tester");
   const tick = await last((one) => worker(one, "old builder") && worker(one, "new comer")?.login === "Other-tester", "both show");
-  assert.equal(worker(tick, "old builder").role, "builder");
+  assert.equal(worker(tick, "old builder").role, "");
   assert.equal(worker(tick, "old builder").login, "");
   assert.equal(worker(tick, "new comer").role, "");
-  assert.equal(tick.build, "Try");
+  assert.equal(tick.build, undefined);
 });
 
 // OWNER WORDS 12-25 11:07 (JOB-MENUS last entry): "fixing the worker run lights on helm which are not working with the

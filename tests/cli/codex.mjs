@@ -24,5 +24,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     write("event_msg", { type: "task_complete" });
   }
   if (line.trim() === "go") write("event_msg", { type: "task_started" });
+  // "sign <login>": it signs in to Arch by a call of Arch's reader in its shell, as its log holds a call (12-25).
+  if (line.startsWith("sign ")) write("response_item", { type: "function_call", name: "shell", arguments: JSON.stringify({ command: ["bash", "-lc", `node arch-read.mjs https://arch.test --stack "Mill Two" --user ${line.slice(5).trim()} --pass-file /SECRET-PATH/pass info`] }) });
   console.log(`› ${line}`);
 });

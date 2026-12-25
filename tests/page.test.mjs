@@ -361,7 +361,7 @@ test("the window on the PC opens at the hand-over of a worker (#hand), or at the
 // window already open is told by a change of its address too (#hand, #restart, #stop), not only when it loads.
 test("the window takes a handler handed by a page of the site of this PC, shows it, and hands it only when the user presses", () => {
   assert.match(local, /addEventListener\('message', \(e\) => \{/);
-  assert.match(local, /e\.origin !== things\.get\('build'\)\?\.site/);
+  assert.match(local, /e\.origin !== things\.get\('pc'\)\?\.site/); // mended 12-25 12:34 CST: the thing was named 'build' and held a build's name (tests/oldconfig.test.mjs)
   assert.match(local, /e\.source\?\.postMessage\(\{ dc: 'got' \}, e\.origin\)/);
   assert.match(local, /post\('clear', \{ worker: arg, handler, \.\.\.\(given \?\? \{\}\) \}\)/);
   assert.match(local, /addEventListener\('hashchange', /);
