@@ -11,10 +11,11 @@ const local = readFileSync(join(root, "pc/window.html"), "utf8");
 const script = page.slice(page.indexOf("<script>"));
 
 // OWNER WORDS 12-23: "the page is light, no live stream on it". The number is BOT WORDS: 60 kB at first, 70 kB on 12-23
-// (the panels edit a handler), 75 kB on 12-24 (line by line, with notes on a line: both his words). The page holds no
-// unused code; it stays one file, nothing fetched.
-test("the page is light: one file, under 75 kB, nothing fetched from elsewhere", () => {
-  assert.ok(Buffer.byteLength(page) < 75_000);
+// (the panels edit a handler), 75 kB on 12-24 (line by line, with notes on a line: both his words), 78 kB on 12-24 21:5x
+// (the page serves any stack: the workers by their login, the panels by the stack's own handlers; his words "THE BIG
+// MISS"). The page holds no unused code; it stays one file, nothing fetched.
+test("the page is light: one file, under 78 kB, nothing fetched from elsewhere", () => {
+  assert.ok(Buffer.byteLength(page) < 78_000);
   assert.doesNotMatch(page, /<script[^>]+src=|<link[^>]+href=|@import|https?:\/\/(?!localhost|github\.com)/);
 });
 
@@ -209,9 +210,11 @@ test("on a phone the line of the update is short, so the header keeps its button
 // Owner, 12-23 12:11: "clicking that tab should open Keel but retain the project that was open in arch... likewise in
 // Keel (the web app product) if I select a different project from the dropdown top left the project should switch to
 // that project... right now ... onclick the page blinks and sends you back to arch".
-test("the project is the one in the address (#stack=), as Arch keeps it, else the one the PC runs", () => {
+// Mended 12-24 21:5x (owner, "THE BIG MISS": the page serves any stack): the page names no build of its own. With no
+// stack in the address it opens the one the PC counts for, else the account's first.
+test("the project is the one in the address (#stack=), as Arch keeps it, else the one the PC counts for, else the first", () => {
   assert.match(script, /let want = new URLSearchParams\(location\.hash\.slice\(1\)\)\.get\('stack'\)/);
-  assert.match(script, /stacks\.find\(\(s\) => s\.id === want\) \?\? stacks\.find\(\(s\) => s\.title === \(tick\?\.build \?\? 'Keel'\)\)/);
+  assert.match(script, /stacks\.find\(\(s\) => s\.id === want\) \?\? stacks\.find\(\(s\) => s\.title === pcBuild\(\)\) \?\? stacks\[0\] \?\? null/);
 });
 
 test("the dropdown top left switches the project in place, and does not go to Arch", () => {
@@ -222,28 +225,53 @@ test("the dropdown top left switches the project in place, and does not go to Ar
   assert.match(script, /\$\('#archTab'\)\.onclick = openArch;/);
 });
 
-// Mended for part 2: a Keel stack with no Arch stack is a project too, so "the project the PC runs" is matched by the
-// name of the project (the Arch stack's title, else the Keel stack's name), not only by an Arch stack.
-test("the numbers of the PC show only on the project the PC runs", () => {
-  assert.match(script, /const ours = \(\) => !tick \|\| tick\.build === projectName\(\);/);
-  assert.ok(script.includes("'Your PC runs '"));
+// Mended 12-24 21:5x. OWNER WORDS 12-24 20:00 and 20:20 (JOB-MENUS "THE BIG MISS"): "I feel like you built an agent
+// app to build keel????? instead of building an agentic app to build any arch stack that it's served??? those buttons
+// have to see what ever workers are assgined to that stack ... each stack will have different workers signed in on
+// different creds"; "the active stack is in the drop down and those workers are cred's into that stack,, they are tied
+// to it". And 20:21: "none of the handlers in the page are the correct handlers nothing". So the two tests that stood
+// here (the numbers only on "the project the PC runs"; the workers of the PC on every project under "Your PC runs
+// <build>:", both bot's rules of 12-23 and 12-24) are replaced: the stack in the dropdown alone says what shows.
+test("the page names no build, no seat and no level of its own: no fixed list fills the panels, sorts the bar or words a worker", () => {
+  assert.doesNotMatch(script, /const ORDER|const VERB|\?\? 'Keel'|'Your PC runs '|const ours\b/);
+  for (const name of ["builder", "audit", "judge", "orch", "observer"]) assert.ok(!script.includes(`'${name}'`), name);
 });
 
-// OWNER WORDS 12-24 ~19:40: "on the keel page.. my workers are being hidden.. the colored worker title bar it flashes and
-// then hides, I can see it on helm but not on the keel? I would like to see it on both ... I never asked for it to be
-// removed?"; "even if the build is using all arch handlers it should show on keel if the build is building..??"
-// What hid them was a bot's rule of 12-23 (27ec3f5: the workers went with the numbers, shown only on the project the PC
-// runs; before the project was read the bar showed, then it hid). The numbers keep that rule; the workers do not. BOT
-// WORDS: on another project than the one the PC runs the bar says which build they are of, and a panel of that other
-// project claims none of them as its own.
-test("the workers of the PC show on every project; on another project the bar says which build they are of", () => {
-  assert.match(script, /const pcWorkers = \(\) => \(on \? tick\?\.workers \?\? \[\] : \[\]\);/);
-  assert.match(script, /const workers = \(\) => \(ours\(\) \? pcWorkers\(\) : \[\]\);/);
-  const drawn = script.slice(script.indexOf("function draw("), script.indexOf("\n}\n", script.indexOf("function draw("))), bar = drawn.slice(drawn.indexOf("$('#agents')"), drawn.indexOf("drawPanes()"));
-  assert.match(bar, /pcWorkers\(\)\.length/);
-  assert.doesNotMatch(bar, /(?<!pc)[wW]orkers\(\)/);
-  assert.match(bar, /ours\(\) \? \[\] : \[el\('small', \{\}, 'Your PC runs ' \+ tick\.build \+ ':'\)\]/);
-  assert.ok(!script.includes("No worker of this project runs on your PC."));
+test("the workers of the open stack are the ones whose login is a login of that stack in Arch, read with the visitor's own sign-in", () => {
+  assert.match(fn("readLogins"), /send\('\/api\/users', \{ stack: id \}\)/);
+  assert.match(script, /const sorted = \(\) => filed\(on \? tick\?\.workers : \[\], logins, counted\(\)\);/);
+  assert.match(script, /const workers = \(\) => sorted\(\)\.own;/);
+  const drawn = fn("draw"), bar = drawn.slice(drawn.indexOf("$('#agents')"), drawn.indexOf("drawPanes()"));
+  assert.match(bar, /own\.length/);
+  assert.ok(script.includes("'No worker is signed in to this stack on your PC.'"));
+  // A login added in Arch while the page is open: the logins are read again when the tick names one the page has not seen.
+  assert.match(fn("ticks"), /void readLogins\(true\)/);
+});
+
+test("a worker of the PC that is not of the open stack is not hidden: the bar ends with a count that opens the list, each with its login or 'not signed in to a stack'", () => {
+  const drawn = fn("draw"), bar = drawn.slice(drawn.indexOf("$('#agents')"), drawn.indexOf("drawPanes()"));
+  assert.match(bar, /rest\.length \? el\('button', \{[^}]*onclick: restBox/);
+  assert.ok(fn("restBox").includes("'not signed in to a stack'"));
+  assert.match(fn("restBox"), /openWorker\(w\)/);
+});
+
+test("the panels are the open stack's own handlers, in the stack's own order; the kept choice of panels is kept for each stack", () => {
+  assert.match(script, /const names = \(\) => \(handlers \?\? \[\]\)\.map\(\(h\) => h\.key\);/);
+  assert.match(fn("slots"), /all\[stackKey\(\)\]/);
+  assert.match(fn("slots"), /names\(\)/);
+  assert.match(fn("pickBox"), /\[stackKey\(\)\]: now/);
+  assert.match(fn("pickBox"), /names\(\)/);
+  // A panel's worker is the one whose level in the stack is the level its handler is written for.
+  assert.match(script, /const levelOf = \(key\) => handlers\?\.find\(\(h\) => h\.key === key\)\?\.level \?\? key;/);
+  assert.match(script, /w\.role === levelOf\(key\)/);
+});
+
+// BOT WORDS, until step 2 of ~/keel-panel/DESIGN-ANY-STACK.md: the tokens, the signals, "working on" and the sections
+// are still counted by the PC for the one build its config names; they show on that project only, and another project
+// says whose they are.
+test("the numbers the PC still counts for one build show on that project only, and another project says so", () => {
+  assert.match(script, /const counted = \(\) => !!tick && pcBuild\(\) === projectName\(\);/);
+  assert.ok(script.includes("' only, so far.'"));
 });
 
 // Part 2. OWNER WORDS 12-23 ~12:11: "in the keel drop down I should be able to "new Keel stack" this stack would be
@@ -455,7 +483,8 @@ test("Git opens the repository of the open project, as Arch has it connected, at
   const open = fn("openGit");
   assert.match(read, /send\('\/api\/code', \{ stack: id \}\)/);
   assert.match(read, /'\/tree\/' \+ got\.branch\.split\('\/'\)\.map\(encodeURIComponent\)\.join\('\/'\)/);
-  assert.match(open, /\(archStack && projGit\) \|\| \(ours\(\) \? tick\?\.git\?\.web : ''\)/);
+  // Mended 12-24 21:5x: `ours()` is gone with "the project the PC runs"; the PC's own repository is still used only on the project its numbers are of.
+  assert.match(open, /\(archStack && projGit\) \|\| \(counted\(\) \? tick\?\.git\?\.web : ''\)/);
   assert.match(open, /window\.open\(web, '_blank', 'noopener'\)/);
   assert.ok(script.includes("'No git is connected to this project in Arch yet.'"));
   assert.match(fn("readArch"), /void readGit\(\);/);

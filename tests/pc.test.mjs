@@ -107,7 +107,9 @@ test("the tick holds lights and counts, and no text of a log, a screen or a prom
   assert.deepEqual(first.body.signals.friction, [2, 0]);
   assert.ok(!JSON.stringify(first.body).includes("SECRET-TEXT"));
   for (const worker of first.body.workers) {
-    assert.deepEqual(Object.keys(worker).sort(), ["cli", "id", "kind", "quiet", "role", "state", "step", "window", "worker"]);
+    // Mended 12-24 21:5x (owner, "THE BIG MISS": "those workers are cred's into that stack,, they are tied to it"): each
+    // worker also names the Arch login it signs in with ("login": the name only), tests/anystack.test.mjs.
+    assert.deepEqual(Object.keys(worker).sort(), ["cli", "id", "kind", "login", "quiet", "role", "state", "step", "window", "worker"]);
   }
 });
 

@@ -307,6 +307,20 @@ test("the layout is kept for the account: another browser of the account reads i
   assert.deepEqual((await layout(at, (await signIn(OTHER)).cookie)).json, { layout: null });
 });
 
+// Owner 12-24 ("THE BIG MISS": the page serves any stack; "none of the handlers in the page are the correct handlers"):
+// the panels are the open stack's own handlers, so the kept choice of panels is kept for each stack ("per": the id of a
+// stack -> its places). The one list of before ("slots") is still taken, from a page loaded before the release.
+test("the layout keeps the choice of panels for each stack of the account", async (t) => {
+  const { at, signIn } = await site(t);
+  const { cookie } = await signIn();
+  const mine = { per: { "s-one_1": ["arch", "builder", "judge", "tester"], "k-two": ["", "observer"], "": ["judge"] }, helmTab: true };
+  assert.equal((await layout(at, cookie, mine)).status, 200);
+  assert.deepEqual((await layout(at, cookie)).json, { layout: mine });
+  const many = Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`s${i}`, ["a"]]));
+  for (const bad of [{ per: ["judge"] }, { per: "x" }, { per: { "bad id!": ["a"] } }, { per: { s1: Array(9).fill("a") } }, { per: { s1: [7] } }, { per: { s1: ["x".repeat(41)] } }, { per: { s1: "a" } }, { per: many }])
+    assert.equal((await layout(at, cookie, bad)).status, 400, JSON.stringify(bad).slice(0, 80));
+});
+
 test("a layout that is not one is refused, and nothing else is kept with it", async (t) => {
   const { at, signIn } = await site(t);
   const { cookie } = await signIn();

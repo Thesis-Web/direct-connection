@@ -9,6 +9,7 @@
 // It also writes the log of its session as Claude Code does (~/.claude/projects/<--project, else -fake>/<session>.jsonl): each prompt, and
 // an answer; "limit", "limit-past", "offline" and "refused" are answered by the error entries Claude Code writes when it
 // stops (their shapes as read in the logs on this hub, 12-23), and "sub-limit" by such an entry of a subagent.
+// "sign <login>" is answered by a call of Arch's reader with that login, as the workers on this hub sign in (12-24).
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -41,7 +42,10 @@ const errors = {
 function answer(text) {
   log({ type: "user", message: { role: "user", content: text } });
   n += 1;
-  if (errors[text]) {
+  // "sign <login>": it signs in to Arch as Claude Code does, by a call of Arch's reader in its shell.
+  if (text.startsWith("sign ")) {
+    log({ type: "assistant", message: { id: `msg-${n}`, model: "claude-fake", role: "assistant", content: [{ type: "tool_use", id: `tool-${n}`, name: "Bash", input: { command: `cd /build; node arch-read.mjs https://arch.test --stack "Mill Two" --user ${text.slice(5)} --pass-file creds/SECRET-PATH.pass info | head -3` } }], usage: { input_tokens: 10, output_tokens: 5 } } });
+  } else if (errors[text]) {
     log({ type: "assistant", isApiErrorMessage: true, ...errors[text], message: { id: `msg-${n}`, model: "<synthetic>", role: "assistant", content: [{ type: "text", text: "API Error: SECRET-ERROR-TEXT" }], usage: { input_tokens: 0, output_tokens: 0 } } });
   } else {
     log({ type: "assistant", message: { id: `msg-${n}`, model: "claude-fake", role: "assistant", content: [{ type: "text", text: "Done." }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } } });
