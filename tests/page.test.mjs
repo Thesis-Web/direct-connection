@@ -229,6 +229,23 @@ test("the numbers of the PC show only on the project the PC runs", () => {
   assert.ok(script.includes("'Your PC runs '"));
 });
 
+// OWNER WORDS 12-24 ~19:40: "on the keel page.. my workers are being hidden.. the colored worker title bar it flashes and
+// then hides, I can see it on helm but not on the keel? I would like to see it on both ... I never asked for it to be
+// removed?"; "even if the build is using all arch handlers it should show on keel if the build is building..??"
+// What hid them was a bot's rule of 12-23 (27ec3f5: the workers went with the numbers, shown only on the project the PC
+// runs; before the project was read the bar showed, then it hid). The numbers keep that rule; the workers do not. BOT
+// WORDS: on another project than the one the PC runs the bar says which build they are of, and a panel of that other
+// project claims none of them as its own.
+test("the workers of the PC show on every project; on another project the bar says which build they are of", () => {
+  assert.match(script, /const pcWorkers = \(\) => \(on \? tick\?\.workers \?\? \[\] : \[\]\);/);
+  assert.match(script, /const workers = \(\) => \(ours\(\) \? pcWorkers\(\) : \[\]\);/);
+  const drawn = script.slice(script.indexOf("function draw("), script.indexOf("\n}\n", script.indexOf("function draw("))), bar = drawn.slice(drawn.indexOf("$('#agents')"), drawn.indexOf("drawPanes()"));
+  assert.match(bar, /pcWorkers\(\)\.length/);
+  assert.doesNotMatch(bar, /(?<!pc)[wW]orkers\(\)/);
+  assert.match(bar, /ours\(\) \? \[\] : \[el\('small', \{\}, 'Your PC runs ' \+ tick\.build \+ ':'\)\]/);
+  assert.ok(!script.includes("No worker of this project runs on your PC."));
+});
+
 // Part 2. OWNER WORDS 12-23 ~12:11: "in the keel drop down I should be able to "new Keel stack" this stack would be
 // indepentant of the arch until an arch stack was connected. On a new Keel or New arch stack a question should be asked
 // if the other doesn't have a project for that project ... "Add new arch stack also?" onclick the project is added but
