@@ -100,7 +100,7 @@ test("the tick holds lights and counts, and no text of a log, a screen or a prom
   // been quiet.
   // Mended 12-23 for the Helm's token watch (OWNER WORDS 20:34: "all the features of my token watch there"): the tick
   // also holds "watch", the figures of every session on this PC (numbers and names only, tests/watch.test.mjs).
-  assert.deepEqual(Object.keys(first.body).sort(), ["build", "git", "port", "reread", "signals", "since", "spent", "stack", "tokens", "version", "watch", "workers", "working"]);
+  assert.deepEqual(Object.keys(first.body).sort(), ["build", "git", "logs", "port", "reread", "signals", "since", "spent", "stack", "tokens", "version", "watch", "workers", "working"]);
   assert.deepEqual(Object.keys(first.body.watch).sort(), ["limits", "now", "rows", "shells", "total"]);
   assert.equal(first.body.build, "Try");
   assert.equal(first.body.version, versionOf(codeOf(join(import.meta.dirname, "..", "pc"))));

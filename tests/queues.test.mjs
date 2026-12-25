@@ -69,20 +69,20 @@ test("a stack with no rows read yet (not signed in to Arch, or no Arch stack) ha
   assert.equal(q.questions.n, 1);
 });
 
-test("a signal with nothing behind it on the open stack is not shown; the PC's own logs stay on the one build its older config names", () => {
-  const q = queues([{ id: "E1.1", fric: [fric(1, "current")] }], [], { friction: "2026-12-24 10:00:00" });
-  // another stack than the PC's config names: the PC's counts are not this stack's
-  for (const key of ["diff", "contra", "drift", "judgements", "requests"]) assert.equal(signalOf(key, q, null), null, key);
-  assert.deepEqual(signalOf("friction", q, null).slice(0, 2), [1, 0]);
-  assert.equal(signalOf("friction", q, null)[2], "arch");
-  assert.equal(signalOf("questions", q, null)[2], "arch");
-  // the build of the PC's older config: a log it names stands; one it names no file for is not shown either
-  const pc = { friction: [126, 3], diff: [4, 0], verdicts: [16, 2], questions: [0, 0] };
-  assert.deepEqual(signalOf("friction", q, pc), [126, 3, "pc"]);
-  assert.deepEqual(signalOf("diff", q, pc), [4, 0, "pc"]);
-  assert.equal(signalOf("drift", q, pc), null);
-  // the questions are the open stack's own everywhere
-  assert.equal(signalOf("questions", queues([], [asking("a"), asking("b")], {}), pc)[0], 2);
+// MENDED 12-25 about 12:02 CST (web builder 1): this test held "the PC's own logs stay on the one build its older config
+// names" (signalOf(key, q, pc) answering [n, new, 'pc']). That was the bot's stopgap of 12-24; the owner's words of 12-24
+// 23:00 and 12-25 11:07 end it ("both keel and helm were hard coded just for keel"): no signal is read from the files of
+// one build's config any more. What stands behind each is in tests/buildlogs.test.mjs.
+test("a signal with nothing behind it on the open stack is not shown; no count of an older config of the PC stands in for one", () => {
+  const q = queues([{ id: "E1.1", pins: [{ id: "L1" }], fric: [fric(1, "current")] }], [], { friction: "2026-12-24 10:00:00" });
+  for (const key of ["diff", "contra", "drift", "judgements", "requests"]) assert.equal(signalOf(key, q, null, {}), null, key);
+  assert.deepEqual(signalOf("friction", q, null, {}).slice(0, 2), [1, 0]);
+  assert.equal(signalOf("friction", q, null, {})[2], "arch");
+  assert.equal(signalOf("questions", q, null, {})[2], "arch");
+  // the counts an older PC half still sends of its config's files ([n, new] a key) are nothing here
+  assert.equal(signalOf("judgements", q, { judgements: [323, 0] }, {}), null);
+  assert.equal(signalOf("friction", q, { friction: [209, 3] }, {})[0], 1);
+  assert.equal(signalOf("questions", queues([], [asking("a"), asking("b")], {}), null, {})[0], 2);
 });
 
 test("the page asks Arch for the open stack's own records, and names no build, file or folder for a signal", () => {
