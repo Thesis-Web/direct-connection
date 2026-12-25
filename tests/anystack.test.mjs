@@ -142,7 +142,10 @@ test("a worker started again under the same name keeps its last login and stack 
   assert.equal(worker(tick, "keeps").stack, "Mill Two");
   const keptText = readFileSync(join(dir, "workers.json"), "utf8");
   assert.match(keptText, /Mill-judge/);
-  assert.doesNotMatch(keptText, /SECRET-PATH|pass-file|arch-read|\//, "names only: no path, no command");
+  // Mended 12-25 12:40 CST: this line also refused any "/" in the file ("no path, no command"), a bot's choice of 11:20.
+  // The PC now keeps there how a worker ran (its command, its folder), so Start needs no seat list (tests/oldconfig.test.mjs);
+  // the file never leaves the PC. Of a sign-in it still keeps the names only: no password file, no call.
+  assert.doesNotMatch(keptText, /SECRET-PATH|pass-file|arch-read/, "of a sign-in, names only");
   type("keeps", "sign Mill-audit");
   tick = await last((one) => worker(one, "keeps")?.login === "Mill-audit", "a newer sign-in replaces it");
 });

@@ -139,7 +139,9 @@ test("from the window on the PC: its own page only, a worker this PC knows only"
     assert.equal((await post("clear", { worker: "s-http", handler }, origin)).status, 403);
     assert.equal((await post("start", { worker: "s-http" }, origin)).status, 403);
   }
-  const stranger = await post("start", { worker: "s-good" });
+  // Mended 12-25 12:40 CST: the stranger was "s-good", a session the tests above run: it was refused as no seat of the
+  // config; it is a worker like any other now. A name that never ran here is the one with no known way to start.
+  const stranger = await post("start", { worker: "s-never-ran" });
   assert.equal(stranger.status, 409);
   assert.match(stranger.json.error, /has not run on this PC/); // mended 12-25: it was "not a seat of this build"
   assert.equal((await post("start", { worker: "s-http" })).status, 200);
