@@ -513,3 +513,52 @@ test("Git opens the repository of the open project, as Arch has it connected, at
 test("the workers are filed by the open stack: the page hands its id and title to the lines that file them", () => {
   assert.match(page, /filed\(on \? tick\?\.workers : \[\], logins, counted\(\), archStack\)/);
 });
+
+// PART 3 OF THE 12-25 ORDER (items 6 and 7 of the hand-off, the page's half). OWNER WORDS 12-24 23:00 (JOB-MENUS): "the
+// whole ... Keel app is for the active build ... not just the data, but he workers, signins, docs, runs which still
+// aren't working". BOT WORDS (written 12-25 12:21 CST): the sign-ins of the open stack are its logins in Arch, each with
+// its level, the handler that level reads and the worker of the PC signed in with it now. Keel's own build (its
+// sign-ins, flow, turns, Start and Stop) is one an account and names no stack, so it is the open stack's only when that
+// stack is the ONE Arch stack the account's Keel stacks are connected to (friction log B93), by the same lines as the
+// Helm; on any other stack Start, Stop and Stop now reach the stack's own workers, each in its window on the PC, and
+// never Keel's kill of every worker of another build. Nothing is tied to a stack by the build an older config names.
+const partOf = (name) => page.slice(page.indexOf(`// <${name}>`), page.indexOf(`// </${name}>`));
+const bodyOf = (name) => script.slice(script.indexOf(`function ${name}(`), script.indexOf("\n}\n", script.indexOf(`function ${name}(`)));
+test("Keel's own build is the open stack's only when that stack is the one Arch stack the account's Keel stacks are connected to", () => {
+  const { tiedTo } = new Function(`${partOf("tied")}\nreturn { tiedTo };`)();
+  assert.equal(tiedTo([{ id: "k1", arch: "a" }, { id: "k2", arch: null }], "a"), true);
+  assert.equal(tiedTo([{ id: "k1", arch: "a" }], "b"), false);
+  assert.equal(tiedTo([{ id: "k1", arch: "a" }, { id: "k2", arch: "b" }], "a"), false, "two connected: Keel's one list is neither's");
+  assert.equal(tiedTo(null, "a"), false);
+  assert.equal(tiedTo([{ id: "k1", arch: null }], undefined), false);
+  assert.match(script, /const keelOwn = \(\) => tiedTo\(keelStacks, archStack\?\.id\);/);
+});
+
+test("Logins and levels shows the open stack's own sign-ins: its logins in Arch, each with its level, its handler and the worker signed in with it now", () => {
+  const box = bodyOf("loginsBox");
+  assert.match(bodyOf("readLogins"), /users = Array\.isArray\(got\) \? got : null/);
+  assert.match(box, /users\.map\(/);
+  assert.match(box, /workers\(\)\.find\(\(w\) => w\.login === u\.name\)/);
+  assert.ok(box.includes("' · signed in: '"));
+  assert.ok(box.includes("'access taken away'"));
+  assert.match(box, /'\/arch\/#stack=' \+ encodeURIComponent\(archStack\.id\) \+ '&open=logins'/);
+  assert.doesNotMatch(box, /\/keel\/api\//, "Keel's own list is another box, named as what it is");
+  assert.match(box, /keelLogins/);
+  assert.ok(script.includes("async function keelLogins()"));
+});
+
+test("Start, Stop and Stop now are Keel's own only on the stack Keel's build is tied to; on any other they reach that stack's workers on the PC", () => {
+  assert.match(script, /const start = \(\) => keelOwn\(\) \? press\('start'/);
+  assert.match(script, /const stop = \(\) => keelOwn\(\) \? press\('stop', \{ now: false \}/);
+  assert.match(script, /const stopNow = \(\) => \{ if \(!keelOwn\(\)\) return runBox\(\);/, "never Keel's kill of every worker from another stack's page");
+  const box = bodyOf("runBox");
+  assert.match(box, /workers\(\)/);
+  assert.match(box, /'#stop'/);
+  assert.match(box, /'\/#start='/);
+  assert.doesNotMatch(box, /\/keel\/api\//);
+});
+
+test("nothing on the page is tied to a stack by the build an older config of the PC names: no worker, no git", () => {
+  assert.doesNotMatch(script, /pcBuild|counted\(\)|tick\?\.build|tick\?\.git|tick\.git/);
+  assert.match(script, /const sorted = \(\) => filed\(on \? tick\?\.workers : \[\], logins, false, archStack\);/);
+});
