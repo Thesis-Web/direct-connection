@@ -248,6 +248,10 @@ function filed(list, logins, counted, stack) {
   return { own, rest };
 }
 // </filed>
+// <tied> Keel's own build (its sign-ins, flow, turns, Start and Stop) is one an account and names no stack: it is the
+// loaded stack's only when that stack is the one Arch stack the account's Keel stacks are connected to.
+const tiedTo = (list, id) => { const tied = (list ?? []).filter((k) => k.arch); return !!id && tied.length === 1 && tied[0].arch === id; };
+// </tied>
 // <queues> The signal buttons are the queues of the open stack (owner 12-24: "I might have 8 or 10 questions waiting for
 // me, or 16 reviews, or 126 frictions I need to review ... this is for any build that gets loaded up"). A queue is every
 // entry that waits, read from what every stack keeps the same way: its own records in Arch (`rows`, asked with the
@@ -311,7 +315,7 @@ const mem = {
 };
 // The sign-in of Keel, in memory only; a reload gets it back by a cookie no script can read.
 let token = null, account = '', tick = null, on = false, paired = false;
-let handlers = null, canEdit = false, handRev = 0, archStack = null, sheet = null, retry = 0, logins = null, loginsFor = null, named = '';
+let handlers = null, canEdit = false, handRev = 0, archStack = null, sheet = null, retry = 0, logins = null, users = null, loginsFor = null, named = '';
 // The project open here: the stack of Arch named in the address, as Arch keeps it (else the one the PC runs).
 let want = new URLSearchParams(location.hash.slice(1)).get('stack'), projects = [];
 // The Keel stacks of the account, kept by the site; one with no Arch stack is named by #keel=<its id> (part 2).
@@ -506,11 +510,12 @@ async function readArch() {
 async function readLogins(again) {
   const id = archStack?.id ?? '';
   if (id === loginsFor && !again) return;
-  if (id !== loginsFor) logins = null;
+  if (id !== loginsFor) logins = users = null;
   loginsFor = id;
   const got = id ? await send('/api/users', { stack: id }).catch(() => null) : null;
   if (loginsFor !== id) return;
-  logins = Array.isArray(got) ? levelsBy(got) : null;
+  users = Array.isArray(got) ? got : null;
+  logins = users && levelsBy(users);
   draw();
 }
 
@@ -592,7 +597,7 @@ async function readGit() {
   projGit = secure(url) ? url + (got.web.kind === 'github' && got.branch ? '/tree/' + got.branch.split('/').map(encodeURIComponent).join('/') : '') : '';
 }
 function openGit() {
-  const web = (archStack && projGit) || (counted() ? tick?.git?.web : '');
+  const web = archStack && projGit;
   if (secure(web)) return void window.open(web, '_blank', 'noopener');
   toast(!archStack ? 'No git host is known for this build yet.' : projGit === null ? 'Reading the git of this project: press again.' : 'No git is connected to this project in Arch yet.');
   if (projGit === '') { gitFor = null; void readGit(); }
@@ -611,10 +616,8 @@ function slots() {
   return Array.from({ length: 8 }, (_, i) => kept[i] ?? '');
 }
 const projectName = () => archStack?.title ?? keelStack?.name ?? '';
-// The build an older config of the PC names (its git and its seats with no login still hang on it: item 7).
-const pcBuild = () => tick?.stack?.name ?? tick?.build ?? '';
-const counted = () => !!tick && pcBuild() === projectName();
-const sorted = () => filed(on ? tick?.workers : [], logins, counted(), archStack);
+const sorted = () => filed(on ? tick?.workers : [], logins, false, archStack);
+const keelOwn = () => tiedTo(keelStacks, archStack?.id);
 const workers = () => sorted().own;
 // A panel's worker is the one whose level in the stack is the level its handler is written for.
 const levelOf = (key) => handlers?.find((h) => h.key === key)?.level ?? key;
@@ -985,14 +988,30 @@ function connectBox(another = false) {
 // to Keel once and is kept nowhere here. Every space of a form says what goes there and why (his 22:35 words).
 const field = (label, why, node) => el('label', { class: 'field' }, el('b', {}, label), el('small', {}, why), node);
 const btn = (words, key, onclick, cls) => el('button', { type: 'button', 'data-key': key, class: cls, onclick }, words);
-async function loginsBox() {
+// The sign-ins of the open stack are its logins in Arch (owner 12-24 23:00: "the whole ... Keel app is for the active
+// build ... signins"): each with its level, the handler that level reads and the worker of the PC signed in with it now.
+function loginsBox() {
+  if (!archStack) return keelLogins();
+  const hand = (role) => handlers?.find((h) => h.level === role)?.name;
+  box('Logins and levels · ' + projectName(),
+    el('p', {}, 'Everyone who works on this stack signs in with a login of the stack, at a level that names the handler it reads. A worker of your PC shows here when it signs in with one of them.'),
+    ...(users ? users.map((u) => {
+      const at = workers().find((w) => w.login === u.name);
+      return el('div', { class: 'result' },
+        el('div', {}, el('strong', {}, u.name), el('span', { class: 'tag' }, u.kind === 'llm' ? 'LLM' : 'person'), u.disabled ? el('span', { class: 'tag warn' }, 'access taken away') : null),
+        el('p', {}, (u.owner ? 'Owner' : cap(u.role || 'no level') + (hand(u.role) ? ' · reads the handler ' + hand(u.role) : '')) + (at ? ' · signed in: ' + at.worker : '')));
+    }) : [el('p', {}, 'The logins of a stack show to its owner, signed in to Arch.')]),
+    el('div', { class: 'acts' }, el('a', { class: 'btn', 'data-key': 'A', href: '/arch/#stack=' + encodeURIComponent(archStack.id) + '&open=logins' }, 'Add or change them, in Arch'),
+      btn(keelOwn() ? 'Keel\'s own sign-ins and levels' : 'Keel\'s own sign-ins: one list for your account, of no stack', 'K', keelLogins)));
+}
+async function keelLogins() {
   let s;
   try { s = await send('/keel/api/settings'); } catch (e) { return box('Logins and levels', el('p', {}, e.status === 403 ? 'Your level does not set up the logins of this build: its owner does.' : e.message)); }
   const flow = s.flows.find((f) => f.name === s.use), handOf = (level) => flow.levels.find((l) => l.name === level)?.handler;
   const reads = (hand) => hand ? 'reads the handler ' + hand : 'reads no handler';
-  const put = (path, body, done) => send(path, body).then(() => { toast(done); return loginsBox(); }, (e) => toast(e.message));
+  const put = (path, body, done) => send(path, body).then(() => { toast(done); return keelLogins(); }, (e) => toast(e.message));
   const form = (title, save, ...fields) => box(title, el('form', { onsubmit: (e) => { e.preventDefault(); save(); } }, ...fields,
-    el('div', { class: 'acts' }, el('button', { type: 'submit', class: 'accent' }, 'Save'), btn('Back', null, loginsBox))));
+    el('div', { class: 'acts' }, el('button', { type: 'submit', class: 'accent' }, 'Save'), btn('Back', null, keelLogins))));
   const login = (u) => {
     const kind = el('select', {}, el('option', { value: 'agent' }, 'An agent (an LLM)'), el('option', { value: 'person' }, 'A person'));
     const name = el('input', { type: 'text', maxlength: '80', required: true, autocomplete: 'off' }), pass = el('input', { type: 'password', autocomplete: 'new-password' });
@@ -1071,9 +1090,16 @@ $('#full').onclose = () => $('#full iframe')?.remove();
 
 // ---- the build
 const press = (path, body, done) => send('/keel/api/build/' + path, body).then(() => toast(done), (e) => box('Not done', el('p', {}, e.message)));
-const start = () => press('start', {}, 'The build is started.');
-const stop = () => press('stop', { now: false }, 'The orch is told to stop.');
-const stopNow = () => { if (confirm('This kills every worker and loses the turn. Stop now?')) press('stop', { now: true }, 'Every worker is stopped.'); };
+// Keel's own Start and Stop act on the one build Keel keeps for the account: they are the open stack's only when that build
+// is its own (<tied>). On any other stack they reach the stack's own workers, each in its window on the PC.
+function runBox() {
+  box('The workers of ' + projectName(), el('p', {}, 'Keel\'s own Start and Stop run the one build Keel keeps for your account, and that is not this stack. The workers of this stack start and stop on your PC, each in its window: you press there.'),
+    ...workers().map((w) => el('div', { class: 'row' }, el('span', { class: 'key grow' }, w.worker), el('small', {}, stateWord(w) ?? w.state), el('button', { type: 'button', onclick: () => openHere('/w/' + encodeURIComponent(w.worker) + '#stop', 'keel-' + w.worker) }, 'Stop'))),
+    el('div', { class: 'acts' }, btn('Start a worker', 'S', () => openHere('/#start=', 'keel-start'))));
+}
+const start = () => keelOwn() ? press('start', {}, 'The build is started.') : runBox();
+const stop = () => keelOwn() ? press('stop', { now: false }, 'The orch is told to stop.') : runBox();
+const stopNow = () => { if (!keelOwn()) return runBox(); if (confirm('This kills every worker and loses the turn. Stop now?')) press('stop', { now: true }, 'Every worker is stopped.'); };
 Object.assign($('#start'), { onclick: start });
 $('#stop').onclick = stop;
 $('#stopNow').onclick = stopNow;
