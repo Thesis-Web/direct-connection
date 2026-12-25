@@ -136,6 +136,9 @@ dialog h3 + p { margin: 0 0 8px; color: var(--dim); font-size: 13.5px; line-heig
 .field { display: block; margin: 0 0 14px; } .field b, .field small { display: block; } .field small { margin: 2px 0 6px; font: 12.5px/1.5 inherit; }
 .keys { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; font-size: 13px; margin-bottom: 12px; }
 .dhead { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
+.qrow { padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.qrow small { display: block; color: var(--dim); }
+.qrow div small { display: inline; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .row input { width: 18px; height: 18px; accent-color: var(--a); }
 .row input[type=text] { flex: 1; width: auto; height: auto; padding: 7px 10px; }
@@ -240,6 +243,35 @@ function filed(list, logins, counted) {
   return { own, rest };
 }
 // </filed>
+// <queues> The signal buttons are the queues of the open stack (owner 12-24: "I might have 8 or 10 questions waiting for
+// me, or 16 reviews, or 126 frictions I need to review ... this is for any build that gets loaded up"). A queue is every
+// entry that waits, read from what every stack keeps the same way: its own records in Arch (`rows`, asked with the
+// visitor's sign-in) and its workers that wait for an answer (`asking`). No build, file or folder is named. `seen`: the
+// time of the newest entry when each queue was last opened here. BOT WORDS: a friction report waits while it is current
+// or proposed; a disputed verdict is a question, as it waits for the owner's ruling.
+const WAITS = ['current', 'proposed'];
+function queues(rows, asking, seen = {}) {
+  const pile = (key, list) => {
+    list.sort((a, b) => String(a.at ?? '').localeCompare(String(b.at ?? '')));
+    return { n: list.length, fresh: list.filter((e) => e.worker || String(e.at ?? '') > (seen[key] ?? '')).length, newest: list.reduce((m, e) => (String(e.at ?? '') > m ? e.at : m), ''), entries: list };
+  };
+  const friction = [], verdicts = [], questions = (asking ?? []).map((w) => ({ id: w.worker, worker: w.worker, text: 'waits for your answer' }));
+  for (const r of rows ?? []) {
+    for (const e of r.fric ?? []) if (WAITS.includes(e.status)) friction.push({ id: r.id + '#F' + e.n, at: e.at, by: e.by, status: e.status, text: e.text, more: e.why });
+    if (!r.verdict) continue;
+    verdicts.push({ id: r.id, at: r.verdict.stamp, by: r.verdict.by, text: r.verdict.v });
+    if (r.verdict.disputed) questions.push({ id: r.id, at: r.verdict.disputed.stamp, by: r.verdict.disputed.by, text: 'the verdict (' + r.verdict.v + ') is disputed and waits for your ruling' });
+  }
+  return { friction: rows ? pile('friction', friction) : null, verdicts: rows ? pile('verdicts', verdicts) : null, questions: pile('questions', questions) };
+}
+// What stands behind a signal on the open stack: [how many wait, how many are new, where they are], or null: nothing,
+// so no button. `pc`: the counts of the logs an older config of the PC names, on the one build it names (else null).
+function signalOf(key, q, pc) {
+  if (key === 'questions') return [q.questions.n, q.questions.fresh, 'arch'];
+  if (pc?.[key]) return [pc[key][0], pc[key][1], 'pc'];
+  return q[key] ? [q[key].n, q[key].fresh, 'arch'] : null;
+}
+// </queues>
 const SIGNALS = [['friction', 'Friction', 'F'], ['diff', 'Diff', 'D'], ['contra', 'Contra', 'C'], ['drift', 'Drift', 'T'], ['judgements', 'Judgements', 'U'], ['verdicts', 'Verdicts', 'V'], ['requests', 'Requests', 'R'], ['questions', 'Questions', 'Q']];
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
 const num = (v) => v >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? Math.round(v / 1e3) + 'k' : String(v || 0);
@@ -366,7 +398,7 @@ async function ticks() {
       // A login the page has not seen (a worker signed in, or a login was added in Arch): the logins are read again.
       const now = [...new Set((tick?.workers ?? []).map((w) => w.login).filter(Boolean))].sort().join();
       if (now !== named && (named = now)) void readLogins(true);
-      if (mem.get('verdicts') === undefined || mem.get('verdicts', null) === null) if (tick?.stack) mem.set('verdicts', tick.stack.verdicts[1]);
+      void readQueues();
       draw();
     } catch (error) {
       // A site started again forgets the sign-in of the page: it is given again, from the one this page holds.
@@ -429,6 +461,7 @@ async function readArch() {
     keelStack ??= (archStack && keelStacks.find((k) => k.arch === archStack.id)) || null;
     void readGit();
     void readLogins();
+    void readQueues(true);
     const got = archStack ? await send('/api/handlers', { stack: archStack.id }) : {};
     handlers = got.list ?? null;
     canEdit = !!got.can;
@@ -450,6 +483,31 @@ async function readLogins(again) {
   draw();
 }
 
+// The records of the open stack, as Arch answers this sign-in (`state`): its queues are counted from them. Asked again
+// when the stack's revision moved, at most once in two minutes while a build writes (the answer is the whole stack), and
+// at once when a queue is opened.
+async function readQueues(now) {
+  const id = archStack?.id ?? '';
+  if (id !== rowsFor) [rows, rowsRev, rowsAt] = [null, null, 0];
+  rowsFor = id;
+  if (!id || document.hidden || (!now && Date.now() - rowsAt < 120_000)) return;
+  const at = await send('/api/revision', { stack: id }).catch(() => null);
+  if (rowsFor !== id || !at || at.rev === rowsRev) return;
+  const got = await send('/api/state', { stack: id }).catch(() => null);
+  if (rowsFor !== id || !Array.isArray(got?.rows)) return;
+  [rows, rowsRev, rowsAt] = [got.rows, at.rev, Date.now()];
+  // The first time a stack is read here, what it holds already is not lit as new; a question stays lit until opened.
+  const q = lined(), was = seenOf();
+  for (const key of ['friction', 'verdicts']) if (was[key] === undefined) sawQueue(key, q[key]);
+  draw();
+}
+const seenOf = () => mem.get('seen', {})[stackKey()] ?? {};
+const sawQueue = (key, q) => mem.set('seen', { ...mem.get('seen', {}), [stackKey()]: { ...seenOf(), [key]: q?.newest || ' ' } });
+// No timer (the page holds no stream): the queues are read with the stack, with a tick of the PC, on coming back to
+// the page and when one is opened.
+document.addEventListener('visibilitychange', () => void readQueues());
+const lined = () => queues(rowsFor === (archStack?.id ?? '') ? rows : null, workers().filter((w) => w.state === 'ask'), seenOf());
+
 // ---- what is opened on this PC: a window of its own, served here
 const local = (path) => 'http://localhost:' + (tick?.port ?? 8797) + path;
 function openHere(path, name) {
@@ -459,16 +517,32 @@ function openHere(path, name) {
 const openWorker = (w) => openHere('/w/' + encodeURIComponent(w.worker), 'keel-' + w.worker);
 const openArch = () => { location.href = '/arch/' + (archStack ? '#stack=' + encodeURIComponent(archStack.id) : keelStack ? '#keel=' + encodeURIComponent(keelStack.id) : ''); };
 function openSignal(key) {
-  if (key === 'verdicts' && !tick?.signals?.verdicts) {
-    if (tick?.stack) mem.set('verdicts', tick.stack.verdicts[1]);
-    draw();
-    return openArch();
-  }
-  openHere('/log/' + key, 'keel-log');
+  const q = lined(), got = signalOf(key, q, counted() ? tick?.signals : null);
+  if (!got) return toast('Nothing of this kind is kept for ' + (projectName() || 'this stack') + ' yet.');
+  if (got[2] === 'pc') return openHere('/log/' + key, 'keel-log');
+  sawQueue(key, q[key]);
+  draw();
+  // OWNER WORDS 12-23: verdicts are a link to Arch, not held.
+  if (key === 'verdicts') return openArch();
+  queueBox(key);
+  void readQueues(true).then(() => { if ($('#dlg').open && $('#dlg').dataset.queue === key) queueBox(key); });
+}
+// A queue of the open stack, the newest first: read here, each entry by its number in Arch; nothing of it goes to the site.
+function queueBox(key) {
+  const q = lined()[key], label = SIGNALS.find(([k]) => k === key)[1];
+  sawQueue(key, q);
+  box(label + ' · ' + projectName() + ' · ' + q.n + ' waiting',
+    q.n ? null : el('p', {}, 'Nothing waits here.'),
+    ...q.entries.slice().reverse().map((e) => el('div', { class: 'qrow' },
+      el('div', {}, el('span', { class: 'key' }, e.id), ' ', el('small', {}, [e.status, e.by, e.at ? e.at + ' UTC' : ''].filter(Boolean).join(' · '))),
+      el('div', {}, e.text), e.more ? el('small', {}, e.more) : null,
+      e.worker ? el('button', { type: 'button', onclick: () => { const w = workers().find((x) => x.worker === e.worker); if (w) openWorker(w); } }, 'Open its window') : null)),
+    archStack ? el('div', { class: 'row' }, el('button', { type: 'button', onclick: openArch }, 'Open ' + projectName() + ' in Arch')) : null);
+  $('#dlg').dataset.queue = key;
 }
 // The git of the open project is the one Arch has connected to its stack, at the branch Arch shows first (owner 12-24:
 // "it should be the same git tree arch has active"); the PC's own repository only on the project the PC runs.
-let projGit = null, gitFor = null;
+let projGit = null, gitFor = null, rows = null, rowsFor = null, rowsRev = null, rowsAt = 0;
 const secure = (u) => { try { return new URL(u).protocol === 'https:'; } catch { return false; } };
 async function readGit() {
   const id = archStack?.id ?? '';
@@ -500,8 +574,8 @@ function slots() {
   return Array.from({ length: 8 }, (_, i) => kept[i] ?? '');
 }
 const projectName = () => archStack?.title ?? keelStack?.name ?? '';
-// The tokens, the signals and "working on" are still counted by the PC for the one build its config names: they show
-// on that project only (per stack: step 2 of the design).
+// The tokens and "working on" are still counted by the PC for the one build its config names: they show on that project
+// only (per stack: step 2 of the design). The signals are the open stack's own queues (see `queues`).
 const pcBuild = () => tick?.stack?.name ?? tick?.build ?? '';
 const counted = () => !!tick && pcBuild() === projectName();
 const sorted = () => filed(on ? tick?.workers : [], logins, counted());
@@ -533,13 +607,12 @@ function draw() {
     stat('Working on', el('strong', {}, at ? 'section ' + sect + ', ' + at[0] : 'nothing')),
     stat('Tokens', el('strong', {}, num(Object.values(t.tokens).reduce((a, b) => a + b, 0)))),
     ...Object.keys(t.tokens).sort().filter((r) => r && t.tokens[r]).map((r) => el('span', { class: r }, el('i', {}, r + ' '), el('strong', {}, num(t.tokens[r])))),
-  ].filter(Boolean) : [el('span', {}, tick && pcBuild() ? 'Your PC counts tokens and signals for ' + pcBuild() + ' only, so far.' : 'The numbers of the build come from your PC, by Direct Connection.')]));
+  ].filter(Boolean) : [el('span', {}, tick && pcBuild() ? 'Your PC counts tokens for ' + pcBuild() + ' only, so far.' : 'The numbers of the build come from your PC, by Direct Connection.')]));
+  const q = lined();
   $('#tools').replaceChildren(...SIGNALS.map(([key, label, k]) => {
-    const [n, fresh] = key === 'verdicts' && !t?.signals?.verdicts ? [stack?.verdicts[0] ?? 0, stack && stack.verdicts[1] > mem.get('verdicts', '') ? 1 : 0]
-      : key === 'questions' ? [(t?.signals[key]?.[0] ?? 0) + workers().filter((w) => w.state === 'ask').length, workers().filter((w) => w.state === 'ask').length]
-      : t?.signals[key] ?? [0, 0];
-    return el('button', { type: 'button', 'data-key': k, class: fresh ? 'new' : '', title: key === 'verdicts' && !t?.signals?.verdicts ? 'The verdicts, in Arch' : fresh ? fresh + ' you have not seen' : '', onclick: () => openSignal(key) }, label, el('b', {}, String(n)));
-  }));
+    const got = signalOf(key, q, t?.signals ?? null);
+    return got && el('button', { type: 'button', 'data-key': k, class: got[1] ? 'new' : '', title: (got[1] ? got[1] + ' you have not seen · ' : '') + (got[2] === 'pc' ? 'the log on your PC' : 'of ' + projectName()), onclick: () => openSignal(key) }, label, el('b', {}, String(got[0])));
+  }).filter(Boolean));
   $('#agents').replaceChildren(...[...own.sort((a, b) => at_(a) - at_(b) || a.worker.localeCompare(b.worker)).map((w) =>
     el('button', { type: 'button', class: w.role + ' ' + w.state, title: 'Open the window of ' + w.worker + ' (' + [w.login, w.role].filter(Boolean).join(', ') + ')', onclick: () => openWorker(w) }, el('span', { class: 'light' }), w.worker, el('small', {}, doing(w)))),
     own.length ? null : el('small', {}, !on ? 'The workers show here when your PC is connected.' : archStack && !logins ? 'The workers of a stack show to its owner, signed in to Arch.' : 'No worker is signed in to this stack on your PC.'),
@@ -820,7 +893,8 @@ async function addArch(k = keelStack) {
 // ---- the boxes
 function box(title, ...kids) {
   const d = $('#dlg');
-  d.replaceChildren(el('div', { class: 'dhead' }, el('h2', { class: 'grow' }, title), el('button', { type: 'button', onclick: () => d.close() }, 'Close')), ...kids);
+  delete d.dataset.queue;
+  d.replaceChildren(el('div', { class: 'dhead' }, el('h2', { class: 'grow' }, title), el('button', { type: 'button', onclick: () => d.close() }, 'Close')), ...kids.filter(Boolean));
   if (!d.open) d.showModal();
 }
 function pickBox(i) {

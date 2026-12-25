@@ -13,9 +13,11 @@ const script = page.slice(page.indexOf("<script>"));
 // OWNER WORDS 12-23: "the page is light, no live stream on it". The number is BOT WORDS: 60 kB at first, 70 kB on 12-23
 // (the panels edit a handler), 75 kB on 12-24 (line by line, with notes on a line: both his words), 78 kB on 12-24 about 21:30
 // (the page serves any stack: the workers by their login, the panels by the stack's own handlers; his words "THE BIG
-// MISS"). The page holds no unused code; it stays one file, nothing fetched.
-test("the page is light: one file, under 78 kB, nothing fetched from elsewhere", () => {
-  assert.ok(Buffer.byteLength(page) < 78_000);
+// MISS"), 83 kB on 12-24 about 22:50 (the signal buttons are the queues of the open stack, read from Arch, and a queue is
+// read in a card: his words of 22:11 and 22:14, "126 frictions I need to review ... any build that gets loaded up"). The
+// page holds no unused code; it stays one file, nothing fetched.
+test("the page is light: one file, under 83 kB, nothing fetched from elsewhere", () => {
+  assert.ok(Buffer.byteLength(page) < 83_000);
   assert.doesNotMatch(page, /<script[^>]+src=|<link[^>]+href=|@import|https?:\/\/(?!localhost|github\.com)/);
 });
 
@@ -33,7 +35,9 @@ test("no screen, prompt or log passes through the site: they open on the PC", ()
 // to the actual verdicts"): the site still holds no verdict; the button opens their log on the PC, read there from Arch,
 // like the other logs. A PC half too old to have that log still goes to Arch.
 test("the verdicts are not held on the site: the button opens their log on the PC, or Arch for an older PC", () => {
-  assert.match(script, /key === 'verdicts' && !tick\?\.signals\?\.verdicts[\s\S]{0,200}openArch\(\)/);
+  // Mended 12-24 about 22:50: the same rule, the code's new shape (a signal is opened where it is kept: the PC's log
+  // when the PC has one for this build, else Arch for the verdicts of the open stack).
+  assert.match(script, /got\[2\] === 'pc'\) return openHere\('\/log\/' \+ key[\s\S]{0,300}key === 'verdicts'\) return openArch\(\)/);
   assert.match(script, /openHere\('\/log\/' \+ key/);
 });
 
@@ -44,7 +48,7 @@ test("the layout is kept on the site for the account, the browser's copy the fal
 
 test("no sign-in is kept in the browser", () => {
   const kept = [...script.matchAll(/mem\.set\('([^']+)'/g)].map(([, name]) => name);
-  assert.deepEqual([...new Set(kept)].sort(), ["archTab", "helmTab", "slots", "verdicts"]);
+  assert.deepEqual([...new Set(kept)].sort(), ["archTab", "helmTab", "seen", "slots"]);
   assert.doesNotMatch(script, /sessionStorage|document\.cookie|localStorage\.setItem\((?!'keel-' \+ k)/);
 });
 

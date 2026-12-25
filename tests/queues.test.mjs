@@ -70,7 +70,7 @@ test("a stack with no rows read yet (not signed in to Arch, or no Arch stack) ha
 });
 
 test("a signal with nothing behind it on the open stack is not shown; the PC's own logs stay on the one build its older config names", () => {
-  const q = queues([{ id: "E1.1", fric: [fric(1, "current")] }], [], {});
+  const q = queues([{ id: "E1.1", fric: [fric(1, "current")] }], [], { friction: "2026-12-24 10:00:00" });
   // another stack than the PC's config names: the PC's counts are not this stack's
   for (const key of ["diff", "contra", "drift", "judgements", "requests"]) assert.equal(signalOf(key, q, null), null, key);
   assert.deepEqual(signalOf("friction", q, null).slice(0, 2), [1, 0]);
