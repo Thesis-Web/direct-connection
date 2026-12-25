@@ -20,7 +20,9 @@ test("the page is light: one file, under 88 kB, nothing fetched from elsewhere",
   // 85 kB on 12-24 about 23:05: the bar counts for the loaded stack and the verdicts are a log on the page (his 23:00 words).
   // 88 kB on 12-25 about 12:05 (BOT WORDS): Reviews, the loaded stack's own build logs and the stack told to the site
   // (his words 12-24 23:00 "diff , contra, drift are my logs ... reviews", 12-25 11:07 "the site should switch the data").
-  assert.ok(Buffer.byteLength(page) < 88_000);
+  // 90 kB on 12-25 12:22 (BOT WORDS): the open stack's own sign-ins, and Start and Stop for a stack Keel's own build is
+  // not tied to (his words 12-24 23:00: "the whole ... Keel app is for the active build ... signins").
+  assert.ok(Buffer.byteLength(page) < 90_000);
   assert.doesNotMatch(page, /<script[^>]+src=|<link[^>]+href=|@import|https?:\/\/(?!localhost|github\.com)/);
 });
 
@@ -255,7 +257,8 @@ test("the page names no build, no seat and no level of its own: no fixed list fi
 
 test("the workers of the open stack are the ones whose login is a login of that stack in Arch, read with the visitor's own sign-in", () => {
   assert.match(fn("readLogins"), /send\('\/api\/users', \{ stack: id \}\)/);
-  assert.match(script, /const sorted = \(\) => filed\(on \? tick\?\.workers : \[\], logins, counted\(\), archStack\);/); // 12-25: the open stack is handed too
+  // MENDED 12-25 12:22 CST: this pinned `counted()`, the tie of a stack to the build an older config of the PC names; that tie is gone (hand-off item 7, tested at the end of this file).
+  assert.match(script, /const sorted = \(\) => filed\(on \? tick\?\.workers : \[\], logins, false, archStack\);/); // 12-25: the open stack is handed too
   assert.match(script, /const workers = \(\) => sorted\(\)\.own;/);
   const drawn = fn("draw"), bar = drawn.slice(drawn.indexOf("$('#agents')"), drawn.indexOf("drawPanes()"));
   assert.match(bar, /own\.length/);
@@ -503,7 +506,8 @@ test("Git opens the repository of the open project, as Arch has it connected, at
   assert.match(read, /send\('\/api\/code', \{ stack: id \}\)/);
   assert.match(read, /'\/tree\/' \+ got\.branch\.split\('\/'\)\.map\(encodeURIComponent\)\.join\('\/'\)/);
   // Mended 12-24 about 21:30: `ours()` is gone with "the project the PC runs"; the PC's own repository is still used only on the project its numbers are of.
-  assert.match(open, /\(archStack && projGit\) \|\| \(counted\(\) \? tick\?\.git\?\.web : ''\)/);
+  // MENDED 12-25 12:22 CST: this pinned `counted()`, the tie of a stack to the build an older config of the PC names; that tie is gone (hand-off item 7, tested at the end of this file).
+  assert.match(open, /const web = archStack && projGit;/);
   assert.match(open, /window\.open\(web, '_blank', 'noopener'\)/);
   assert.ok(script.includes("'No git is connected to this project in Arch yet.'"));
   assert.match(fn("readArch"), /void readGit\(\);/);
@@ -511,12 +515,13 @@ test("Git opens the repository of the open project, as Arch has it connected, at
 
 // OWNER WORDS 12-25 11:07: "if I switch builds the site should switch the data to the new active build stack".
 test("the workers are filed by the open stack: the page hands its id and title to the lines that file them", () => {
-  assert.match(page, /filed\(on \? tick\?\.workers : \[\], logins, counted\(\), archStack\)/);
+  // MENDED 12-25 12:22 CST: this pinned `counted()`, the tie of a stack to the build an older config of the PC names; that tie is gone (hand-off item 7, tested at the end of this file).
+  assert.match(page, /filed\(on \? tick\?\.workers : \[\], logins, false, archStack\)/);
 });
 
 // PART 3 OF THE 12-25 ORDER (items 6 and 7 of the hand-off, the page's half). OWNER WORDS 12-24 23:00 (JOB-MENUS): "the
 // whole ... Keel app is for the active build ... not just the data, but he workers, signins, docs, runs which still
-// aren't working". BOT WORDS (written 12-25 12:21 CST): the sign-ins of the open stack are its logins in Arch, each with
+// aren't working". BOT WORDS (written 12-25 12:20 CST): the sign-ins of the open stack are its logins in Arch, each with
 // its level, the handler that level reads and the worker of the PC signed in with it now. Keel's own build (its
 // sign-ins, flow, turns, Start and Stop) is one an account and names no stack, so it is the open stack's only when that
 // stack is the ONE Arch stack the account's Keel stacks are connected to (friction log B93), by the same lines as the
