@@ -138,7 +138,8 @@ function loginIn(text) {
 const STACK = /--stack[ =]+(?:\\*(["'])(.{1,120}?)\\*\1|([^\s"'\\]{1,120}))/g;
 function stackIn(text) {
     let found = "";
-    for (const [, , quoted, bare] of text.matchAll(STACK)) found = quoted ?? bare;
+    // A placeholder of a handler ("<stack>", $STACK) is no stack.
+    for (const [, , quoted, bare] of text.matchAll(STACK)) if (!/[<>$`]/.test(quoted ?? bare)) found = quoted ?? bare;
     return found;
 }
 const bySession = new Map(); // the session of a log -> the log
