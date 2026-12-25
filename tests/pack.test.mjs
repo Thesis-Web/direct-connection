@@ -99,7 +99,7 @@ test("the PC makes the pack of a run for its docs window alone, with the diffs o
 
 test("the docs window: one button on a run makes its pack and saves it on this PC", () => {
   const html = readFileSync(join(import.meta.dirname, "..", "pc", "docs.html"), "utf8");
-  assert.match(html, /post\('pack', \{ run/);
+  assert.match(html, /post\('pack', \{ stack: stackId\(\), run/); // mended 12-25: the pack is of a run of the stack of the window
   assert.match(html, /data-key="P"/);
   assert.match(html, /download = 'audit-pack-/);
 });

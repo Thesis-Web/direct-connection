@@ -3,7 +3,7 @@
 // should on helm, the same with docs, basically both keel and helm were hard coded just for keel ... right now pulse or
 // (market intelligence Engine is active so all the docs, workers, handlers displayed and served should be for that build
 // stack, if I changed to Keel, or malbolge the helm and keel data served would be the data for those buildsstacks".
-// BOT WORDS (written 12-25 about 12:10 CST): the docs window is opened WITH a stack (#stack=<id>). The Helm reads that
+// BOT WORDS (written 12-25 about 11:36 CST): the docs window is opened WITH a stack (#stack=<id>). The Helm reads that
 // stack's records in Arch with the visitor's own sign-in (state, history, access, code) and hands them to the window, as
 // it hands a handler; the PC keeps them a stack apart, in its own folder. The PC reads no Arch itself for the docs and
 // no repository named in its config: the checkout of a stack is the folder Arch says its tree was sent from, else a

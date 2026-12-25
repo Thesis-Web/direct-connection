@@ -14,6 +14,7 @@ small, p { color: var(--dim); }
 .brand { font-size: 20px; font-weight: 680; letter-spacing: -0.6px; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .brand b { color: #14201f; background: var(--a); font: 700 25px/27px system-ui; display: inline-block; width: 27px; text-align: center; border-radius: 8px; }
 .grow { flex: 1; }
+#stackName { color: var(--a); font-weight: 600; }
 .bad { color: var(--bad); }
 [data-key]::after { content: attr(data-key); margin-left: 7px; padding: 0 5px; font: 600 10.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.02em; border: 1px solid currentColor; border-radius: 4px; opacity: 0.6; display: inline-block; }
 @media (hover: none), (max-width: 1000px) { [data-key]::after { content: none !important; } }
@@ -48,7 +49,7 @@ h3 .tools { float: right; display: flex; gap: 6px; }
 @media (max-width: 700px) { td.who, th.who { display: none; } input { width: 7em; } header { padding: 8px 10px; } main, nav, #filter { padding-left: 10px; padding-right: 10px; } }
 </style></head><body>
 <header>
-  <span class="brand"><b>D</b> Docs</span><small id="build"></small><span class="grow"></span>
+  <span class="brand"><b>D</b> Docs</span><b id="stackName"></b><small id="build"></small><span class="grow"></span>
   <label class="key">Run <select id="run" aria-label="Run" data-key="R"><option value="">All runs</option></select></label>
   <label class="key">Line <input id="line" placeholder="E5.8" aria-label="Spec line" data-key="/" autocomplete="off" spellcheck="false"></label>
   <button id="pack" type="button" data-key="P" title="The Audit pack of one run, sealed on this PC: choose the run, then press">Audit pack</button>
@@ -93,9 +94,11 @@ function saveCopy(log, rows) {
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   say('A copy of ' + log.label + ' (' + rows.length + ' rows) is saved; the log stays where it is.');
 }
-// The address holds the filter: #run=T12, #line=E5.8, or both (#run=T12&line=E5.8).
+// The address holds the stack whose docs these are (the one loaded where Docs was pressed: #stack=<id>) and the filter:
+// #run=T12, #line=E5.8, or both. A click on a run or a line keeps the stack.
+const stackId = () => new URLSearchParams(location.hash.slice(1)).get('stack') || '';
 const want = () => { const p = new URLSearchParams(location.hash.slice(1)); return { run: p.get('run') || '', line: p.get('line') || '' }; };
-const go = (run, line) => { const p = new URLSearchParams(); if (run) p.set('run', run); if (line) p.set('line', line); location.hash = p.toString(); };
+const go = (run, line) => { const p = new URLSearchParams(), s = stackId(); if (s) p.set('stack', s); if (run) p.set('run', run); if (line) p.set('line', line); location.hash = p.toString(); };
 const pad = (n) => String(n).padStart(2, '0');
 const when = (at) => {
   if (!at) return '';
@@ -112,7 +115,7 @@ function paint() {
   const r = docs.runs.find((x) => x.id === run);
   $('filter').replaceChildren(...(run || line
     ? [el('span', {}, 'Showing '), run ? el('b', {}, run) : null, r ? el('small', {}, ' ' + r.block + ' · ' + when(r.from) + ' to ' + (r.to ? when(r.to) : 'now')) : run ? el('small', { class: 'bad' }, ' no such run') : null, run && line ? el('span', {}, ' and ') : null, line ? el('b', {}, line) : null, el('small', {}, ' in every log · Esc shows all')].filter(Boolean)
-    : [el('small', {}, docs.runs.length + ' runs · every log of this PC · a run or a line in any row shows it in every log')]));
+    : [el('small', {}, docs.runs.length + ' runs · every log of this stack on this PC · a run or a line in any row shows it in every log')]));
   const keep = (row) => (!run || row.run === run) && (!line || row.lines.includes(line));
   const cell = (id, on, click) => el('button', { type: 'button', class: on ? 'on' : undefined, title: 'Show ' + id + ' in every log', onclick: click }, id);
   $('nav').replaceChildren();
@@ -152,7 +155,7 @@ async function pack() {
   }
   packing = true; $('pack').disabled = true; $('pack').textContent = 'Sealing…';
   try {
-    const sealed = await post('pack', { run });
+    const sealed = await post('pack', { stack: stackId(), run });
     const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(sealed, null, 1)], { type: 'application/json' })) });
     a.download = 'audit-pack-' + run + '-' + sealed.made.slice(0, 10) + '.json';
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
@@ -176,15 +179,19 @@ function packAsked() {
     return;
   }
   pending = '';
-  history.replaceState(null, '', '#run=' + encodeURIComponent(asked));
+  history.replaceState(null, '', '#' + (stackId() ? 'stack=' + encodeURIComponent(stackId()) + '&' : '') + 'run=' + encodeURIComponent(asked));
   paint();
   pack();
 }
-// Keel's turns and flags, read by the Helm with the one sign-in, handed by the site of this PC only; answered, kept here.
+// What the Helm read with the one sign-in for the stack of this window (its records in Arch, its repository, its workers,
+// Keel's turns when they are its own), handed by the site of this PC only; answered, kept here. A hand for another
+// stack than this window's is not taken; a window opened with no stack takes the stack of the hand.
 let lastHanded = '';
 addEventListener('message', async (e) => {
   const h = e.data?.docs;
   if (e.origin !== docs?.site || !h || typeof h !== 'object') return;
+  if (h.stack?.id && stackId() && h.stack.id !== stackId()) return;
+  if (h.stack?.id && !stackId()) { const p = new URLSearchParams(location.hash.slice(1)); p.set('stack', h.stack.id); history.replaceState(null, '', '#' + p); }
   e.source?.postMessage({ dc: 'got' }, e.origin);
   const text = JSON.stringify(h);
   if (text === lastHanded) return;
@@ -194,9 +201,14 @@ addEventListener('message', async (e) => {
 async function read() {
   $('again').disabled = true;
   try {
-    docs = await post('docs', {});
+    docs = await post('docs', { stack: stackId() });
+    shown = stackId();
     $('run').replaceChildren(el('option', { value: '' }, 'All runs'), ...[...docs.runs].reverse().map((r) => el('option', { value: r.id }, r.id + ' · ' + r.block)));
-    $('build').textContent = 'read ' + when(docs.now);
+    $('stackName').textContent = docs.stack?.name ?? '';
+    document.title = (docs.stack?.name ? docs.stack.name + ' · ' : '') + 'Docs · Direct Connection';
+    $('build').textContent = (docs.stack ? (docs.stack.rev ? 'r' + docs.stack.rev + ' · ' : '') + (docs.checkout ? docs.checkout + ' · ' : 'no checkout on this PC · ') : '') + 'read ' + when(docs.now);
+    if (!docs.stack) say(stackId() ? 'This PC has the docs of this stack once the Helm hands them: open Docs from the Helm with the stack loaded.' : 'These are the docs of one stack: open Docs from the Helm with a stack loaded.', true);
+    else if (!$('say').hidden && $('say').className === 'bad' && /Helm/.test($('say').textContent)) say('');
     $('arch').hidden = !docs.link;
     if (docs.link) $('arch').href = docs.link;
     paint();
@@ -213,7 +225,9 @@ $('line').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preven
 $('all').addEventListener('click', () => go('', ''));
 $('pack').addEventListener('click', pack);
 $('again').addEventListener('click', read);
-addEventListener('hashchange', () => { paint(); packAsked(); });
+// Another stack in the address (Docs pressed again with another stack loaded): its docs are read, never the last one's shown.
+let shown = '';
+addEventListener('hashchange', () => { if (stackId() !== shown) { docs = null; lastHanded = ''; $('main').replaceChildren(el('p', {}, 'Reading the logs on this PC…')); read(); return; } paint(); packAsked(); });
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;

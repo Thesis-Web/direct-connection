@@ -27,7 +27,7 @@ import { cliOfProcess, clisOf, readLine, readWhole, stoppedOf, sumOf } from "./c
 import { askLimits, createWatch, readProcs } from "./watch.mjs";
 import { keepLedger, ledgerRows } from "./ledger.mjs";
 import { readLedger } from "./ledger.mjs";
-import { cleanHanded, logsOf, readRepo } from "./docs.mjs";
+import { checkoutOf, cleanStack, logsOf, readRepo } from "./docs.mjs";
 import { packOf, readDiffs, seal, sealKey } from "./pack.mjs";
 
 // --unit prints a systemd user unit that starts this with the PC (see the
@@ -1007,22 +1007,6 @@ async function readArch() {
         // Arch did not answer: the last that was read stays, with its time.
     }
 }
-// The stack as the docs read it: its lines with their verdicts, provenance, rulings and friction, and its versions and
-// access log when this login may read the history (else null: the standing verdicts are the log; access says why).
-async function archDocs() {
-    if (!config.arch) return null;
-    try {
-        if (archIn === null) await readArch();
-        if (archIn === null) return null;
-        const state = await archPost("state", { stack: archIn.id });
-        const revs = await archPost("history", { stack: archIn.id }).catch(() => null);
-        const access = await archPost("access", { stack: archIn.id }).catch(() => null); // Arch build 57; refused to a level without the history
-        return { stack: config.arch.stack, rev: Number(state.rev) || null, link: `${String(config.arch.url).replace(/\/+$/, "")}/arch/#stack=${encodeURIComponent(archIn.id)}`, rows: state.rows ?? [], revs: Array.isArray(revs) ? revs : null, access: Array.isArray(access?.rows) ? access.rows : null };
-    }
-    catch {
-        return null;
-    }
-}
 // ---- renewing. A page of the account was loaded, and the site hands out another version than runs here. Run from
 // the package, the half takes the package of the site, checked against that version; run from git, it is never written
 // over and starts again on its own files. It starts again only when its files are not the code that runs.
@@ -1196,11 +1180,11 @@ function watchStep() {
 const ui = readFileSync(join(import.meta.dirname, "window.html"));
 const docsPage = readFileSync(join(import.meta.dirname, "docs.html"));
 const here = new Set([`localhost:${port}`, `127.0.0.1:${port}`]);
-const bodyOf = async (req) => {
+const bodyOf = async (req, most = 1 << 20) => {
   let text = "";
   for await (const chunk of req) {
     text += chunk;
-    if (text.length > 1 << 20) throw new Error("Too long.");
+    if (text.length > most) throw new Error("Too long.");
   }
   return JSON.parse(text || "{}");
 };
@@ -1281,32 +1265,28 @@ const posts = {
     if (!cli || cli === "claude") return start(String(worker), { command: config.start, model, effort });
     return start(String(worker), { command: command ?? clis[cli]?.start ?? [clis[cli]?.run?.[0] ?? cli], model, claude: false });
   },
-  // The one-click docs (e2): every log, built here from the ledger, the repo and Arch (this PC's reader login), for the
-  // docs window of this PC; nothing of it goes to the site.
-  docs: async () => {
-    const now = new Date();
-    const repo = config.repo ? readRepo(config.repo, config.docs) : { sheets: [], contra: [], commits: [] };
-    const first = repo.sheets.flatMap((s) => s.tasks.map((t) => t.ticked)).filter(Boolean).sort()[0];
-    const back = new Date(now - 31 * 86_400_000).toISOString();
-    const ledger = readLedger(home, first && first < back ? first : back, "9999-12-31T00:00:00Z");
-    // Keel's live turns, handed by the Helm, stand over the ones committed to the repo.
-    const handed = kept("docs-handed.json", null);
-    const sheets = [...new Map([...repo.sheets, ...(handed?.turns ?? [])].map((s) => [s.turn, s])).values()];
-    return { ...logsOf({ ...repo, sheets, ledger, arch: await archDocs(), said: handed?.said ?? null }, now.toISOString()), site };
-  },
-  // What the Helm hands to the docs window (e4): Keel's turns and flags, kept here for the docs of this PC.
+  // <docs> The one-click docs (e2) are the LOADED stack's (owner 12-25 11:07: "the same with docs ... all the docs,
+  // workers, handlers displayed and served should be for that build stack"). BOT WORDS: the docs window asks with the
+  // stack it was opened with; every log is built here from what the Helm handed for THAT stack (its records in Arch, read
+  // with the visitor's own sign-in; the repository Arch names for it; the workers filed under it), from the checkout of
+  // that repository on this PC, and from the ledger rows of that stack's workers. Nothing of it goes to the site, and
+  // nothing here reads a build, a repository or an Arch login named in the PC's config. A stack never handed here has
+  // no docs yet, and is shown no other stack's.
+  docs: async ({ stack } = {}) => (await docsOf(stack)).docs,
+  // What the Helm hands to the docs window (e4), kept here a stack apart; a hand that names no stack is kept nowhere.
   docshanded: (body) => {
-    keep("docs-handed.json", cleanHanded(body));
+    const clean = cleanStack(body);
+    if (clean) keep(`docs-${clean.stack.id}.json`, clean);
     return {};
   },
-  // The Audit pack of a run (e3): made and sealed here with this PC's seal key, saved by the docs window on this PC.
-  pack: async ({ run }) => {
-    const docs = await posts.docs();
+  // The Audit pack of a run (e3) of that stack: made and sealed here with this PC's seal key, saved by the docs window.
+  pack: async ({ stack, run }) => {
+    const { docs, dir, commits } = await docsOf(stack);
     const r = docs.runs.find((x) => x.id === String(run));
     if (!r) throw new Error(`No run ${run} in the docs of this PC.`);
-    const commits = config.repo ? readRepo(config.repo, config.docs).commits : [];
-    return seal(packOf(docs, r.id, config.repo ? readDiffs(config.repo, commits, r) : [], new Date().toISOString()), sealKey(home));
+    return seal(packOf(docs, r.id, dir ? readDiffs(dir, commits, r) : [], new Date().toISOString()), sealKey(home));
   },
+  // </docs>
   who: ({ code }) => ask("who", { code }),
   pair: async ({ code }) => {
     key = await ask("pair", { code, pc: hostname() });
@@ -1316,6 +1296,26 @@ const posts = {
     return { account: key.account };
   },
 };
+// <docs> The docs of one stack: what was handed for it, its checkout on this PC, its own workers' rows of the ledger.
+async function docsOf(stack) {
+  const now = new Date(), id = /^[A-Za-z0-9_-]{1,80}$/.test(String(stack ?? "")) ? String(stack) : "";
+  const handed = id ? kept(`docs-${id}.json`, null) : null;
+  const titles = new Set(handed ? [handed.stack.title, handed.stack.id] : []), names = new Set(handed?.workers ?? []);
+  // The folders its workers run in now (a worker signed in to it, or one the page files under it).
+  const folders = handed ? of("worker:").filter((w) => w.pid && (titles.has(w.stack) || names.has(w.worker))).map((w) => { try { return readlinkSync(`/proc/${w.pid}/cwd`); } catch { return ""; } }) : [];
+  const dir = handed ? checkoutOf(handed.code, folders) : null;
+  const repo = dir ? readRepo(dir) : { sheets: [], contra: [], commits: [] };
+  // Keel's live turns of this stack, handed by the Helm, stand over the ones committed to its repository.
+  const sheets = [...new Map([...repo.sheets, ...(handed?.turns ?? [])].map((s) => [s.turn, s])).values()];
+  const first = sheets.flatMap((s) => s.tasks.map((t) => t.ticked)).filter(Boolean).sort()[0];
+  const back = new Date(now - 31 * 86_400_000).toISOString();
+  // A row kept since 12-25 names the stack its worker was signed in to; an older one is of the workers the page files here.
+  const ledger = handed ? readLedger(home, first && first < back ? first : back, "9999-12-31T00:00:00Z").filter((r) => (r.stack ? titles.has(r.stack) : names.has(r.worker))) : [];
+  const link = handed ? `${site}/arch/#stack=${encodeURIComponent(id)}` : "";
+  const logs = logsOf({ ...repo, sheets, ledger, arch: handed?.arch ? { ...handed.arch, stack: handed.stack.title, link } : null, said: handed?.said ?? null, checkout: dir ? basename(dir) : "" }, now.toISOString());
+  return { docs: { ...logs, link, stack: handed ? { id, name: handed.stack.title, rev: handed.arch?.rev ?? null, link } : null, checkout: dir ? basename(dir) : "", site }, dir, commits: repo.commits };
+}
+// </docs>
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${port}`);
   const answer = (status, body) => {
@@ -1330,7 +1330,7 @@ const server = createServer(async (req, res) => {
     const run = Object.hasOwn(posts, url.pathname.slice(5)) && url.pathname.startsWith("/api/") ? posts[url.pathname.slice(5)] : null;
     if (!run) return answer(404, { error: "Not found." });
     try {
-      return answer(200, await run(await bodyOf(req)));
+      return answer(200, await run(await bodyOf(req, url.pathname === "/api/docshanded" ? 64 << 20 : 1 << 20)));
     } catch (error) {
       return answer(409, { error: error.message });
     }

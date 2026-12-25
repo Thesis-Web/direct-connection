@@ -18,10 +18,11 @@ const snap = { now: 1_800_000_000, rows: [
 ] };
 
 test("one row for each session that moved in the 5 minutes, with the spec line its worker was on; none for a still one", () => {
+  // Mended 12-25: a row names the stack its worker was signed in to ("" when none), so the docs of a stack show its own.
   const rows = ledgerRows(snap, [{ worker: "builder", id: "E5.8" }, { worker: "judge", id: "E5.7" }]);
   assert.deepEqual(rows, [
-    { at: "2027-01-15T08:00:00.000Z", worker: "builder", cli: "claude", line: "E5.8", calls: 3, reread: 900, cached: 50, fresh: 20, out: 400, state: "working", why: "running Bash" },
-    { at: "2027-01-15T08:00:00.000Z", worker: "Codex in work", cli: "codex", line: null, calls: 1, reread: 10, cached: 0, fresh: 5, out: 7, state: "done", why: "ended" },
+    { at: "2027-01-15T08:00:00.000Z", worker: "builder", cli: "claude", line: "E5.8", stack: "", calls: 3, reread: 900, cached: 50, fresh: 20, out: 400, state: "working", why: "running Bash" },
+    { at: "2027-01-15T08:00:00.000Z", worker: "Codex in work", cli: "codex", line: null, stack: "", calls: 1, reread: 10, cached: 0, fresh: 5, out: 7, state: "done", why: "ended" },
   ]);
 });
 
