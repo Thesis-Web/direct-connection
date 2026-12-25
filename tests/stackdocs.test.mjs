@@ -159,3 +159,31 @@ test("the PC half builds the docs from no build, repository or Arch login named 
   assert.doesNotMatch(pc, /async function archDocs/);
   assert.doesNotMatch(readFileSync(join(import.meta.dirname, "../pc/docs.mjs"), "utf8"), /config\.arch|reader login/);
 });
+
+// BOT WORDS (written 12-25 about 11:51 CST; friction log B92): a stack whose repository is CONNECTED in Arch (no folder
+// sent) and that has no worker running now still has its checkout found, with no question to the user and nothing typed
+// in a config: among the folders the agent sessions of this PC have run in (Claude Code keeps a folder of logs for each;
+// its newest log names the folder), by the same rule: only a git checkout whose origin is the repository Arch names.
+test("a stack with a connected repository and no worker running: its checkout is found among the folders the sessions of this PC ran in, by its origin only", async (t) => {
+  const home = folder(), port = await freePort();
+  const keel = checkout("E9.2", "keel-builder", "git@github.com:Acme/keel.git"), other = checkout("E4.4", "other-builder", "git@github.com:Acme/other.git");
+  const ran = (name, cwd, at) => {
+    mkdirSync(join(home, ".claude", "projects", name), { recursive: true });
+    writeFileSync(join(home, ".claude", "projects", name, `${at}.jsonl`), JSON.stringify({ type: "user", cwd, timestamp: at }) + "\n");
+  };
+  ran("-other", other, "2027-01-15T09:00:00.000Z");
+  ran("-keel-log", join(keel, "log"), "2027-01-14T09:00:00.000Z");
+  ran("-gone", "/no/such/folder", "2027-01-16T09:00:00.000Z");
+  writeFileSync(join(home, "config.json"), JSON.stringify({ site: "http://127.0.0.1:9", port }));
+  await run(t, "pc/direct-connection.mjs", [], { DIRECT_HOME: home, HOME: home, XDG_RUNTIME_DIR: home }, port);
+  const at = `http://localhost:${port}`, post = (path, body) => call(`${at}/api/${path}`, { method: "POST", body, headers: { origin: at } });
+  assert.equal((await post("docshanded", handOf("s-keel", "Keel", "E9.2", "keel-judge", "", "Acme/keel", []))).status, 200);
+  assert.equal((await post("docshanded", handOf("s-none", "None", "E1.1", "j", "", "Acme/nowhere", []))).status, 200);
+  const got = await post("docs", { stack: "s-keel" });
+  assert.deepEqual(got.json.logs.find((l) => l.key === "commits").rows.map((r) => r.who), ["keel-builder"]);
+  assert.deepEqual(got.json.runs.map((r) => r.block), ["E9.2"]);
+  assert.doesNotMatch(got.text, /other-builder|E4\.4/);
+  const none = await post("docs", { stack: "s-none" });
+  assert.equal(none.json.checkout, "");
+  assert.equal(none.json.logs.find((l) => l.key === "commits").rows.length, 0);
+});
