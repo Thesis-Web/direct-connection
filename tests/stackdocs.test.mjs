@@ -160,7 +160,7 @@ test("the PC half builds the docs from no build, repository or Arch login named 
   assert.doesNotMatch(readFileSync(join(import.meta.dirname, "../pc/docs.mjs"), "utf8"), /config\.arch|reader login/);
 });
 
-// BOT WORDS (written 12-25 about 11:51 CST; friction log B92): a stack whose repository is CONNECTED in Arch (no folder
+// BOT WORDS (written 12-25 about 11:49 CST; friction log B92): a stack whose repository is CONNECTED in Arch (no folder
 // sent) and that has no worker running now still has its checkout found, with no question to the user and nothing typed
 // in a config: among the folders the agent sessions of this PC have run in (Claude Code keeps a folder of logs for each;
 // its newest log names the folder), by the same rule: only a git checkout whose origin is the repository Arch names.
@@ -186,4 +186,24 @@ test("a stack with a connected repository and no worker running: its checkout is
   const none = await post("docs", { stack: "s-none" });
   assert.equal(none.json.checkout, "");
   assert.equal(none.json.logs.find((l) => l.key === "commits").rows.length, 0);
+});
+
+// BOT WORDS (friction log B92; found on the hub: no session had run IN the checkout of the stack named Keel, they
+// ran in a folder beside none of it and went there by command): the folders BESIDE the checkouts the sessions ran in
+// are looked in too (people keep their repositories together). Still only the repository Arch names is taken.
+test("the checkout of a stack is also looked for beside the checkouts the sessions of this PC ran in", async () => {
+  const { besideOf, checkoutOf } = docsLib;
+  const parent = folder(), make = (name, origin) => {
+    const dir = join(parent, name);
+    mkdirSync(dir);
+    execFileSync("git", ["-C", dir, "init", "-q", "-b", "main"]);
+    if (origin) execFileSync("git", ["-C", dir, "remote", "add", "origin", origin]);
+    return dir;
+  };
+  const ranIn = make("site", "git@github.com:Acme/site.git"), keel = make("keel", "https://github.com/Acme/keel.git");
+  mkdirSync(join(parent, "notes"));
+  assert.deepEqual(besideOf([join(ranIn, "web"), ranIn, "/no/such/folder"]).sort(), [keel, ranIn].sort());
+  assert.equal(checkoutOf({ repo: "Acme/keel", root: "" }, besideOf([ranIn])), keel);
+  assert.equal(checkoutOf({ repo: "Acme/else", root: "" }, besideOf([ranIn])), null);
+  assert.match(readFileSync(join(import.meta.dirname, "../pc/direct-connection.mjs"), "utf8"), /besideOf\(/);
 });
