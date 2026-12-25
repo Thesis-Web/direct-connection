@@ -247,6 +247,9 @@ function filed(list, logins, counted, stack) {
   }
   return { own, rest };
 }
+// The workers the PC knows that do not run now (it holds their count, `spent`): each is of the stack its last sign-in
+// named, and shows there as not running (owner 12-25: "if I switch builds the site should switch the data").
+const goneOf = (spent, live) => Object.entries(spent ?? {}).filter(([n]) => !(live ?? []).some((w) => w.worker === n)).map(([worker, s]) => ({ worker, login: s[4] ?? '', stack: s[5] ?? '', state: 'off' }));
 // </filed>
 // <tied> Keel's own build (its sign-ins, flow, turns, Start and Stop) is one an account and names no stack: it is the
 // loaded stack's only when that stack is the one Arch stack the account's Keel stacks are connected to.
@@ -550,7 +553,7 @@ function openHere(path, name) {
   if (!tick) return paired ? toast('Your PC is not connected now. Start Direct Connection on it.') : connectBox();
   window.open(local(path), name, 'popup,width=1000,height=680');
 }
-const openWorker = (w) => openHere('/w/' + encodeURIComponent(w.worker), 'keel-' + w.worker);
+const openWorker = (w) => w.state === 'off' ? openHere('/#start=' + encodeURIComponent(w.worker), 'keel-start') : openHere('/w/' + encodeURIComponent(w.worker), 'keel-' + w.worker);
 const openArch = () => { location.href = '/arch/' + (archStack ? '#stack=' + encodeURIComponent(archStack.id) : keelStack ? '#keel=' + encodeURIComponent(keelStack.id) : ''); };
 // The build's own logs of the loaded stack, as its PC counted them; a log opens in the PC's docs of that stack.
 const builtLogs = () => (on && tick?.logs?.[archStack?.id]) || null;
@@ -616,13 +619,13 @@ function slots() {
   return Array.from({ length: 8 }, (_, i) => kept[i] ?? '');
 }
 const projectName = () => archStack?.title ?? keelStack?.name ?? '';
-const sorted = () => filed(on ? tick?.workers : [], logins, false, archStack);
+const sorted = () => { const f = filed(on ? tick?.workers : [], logins, false, archStack); f.own.push(...filed(on ? goneOf(tick?.spent, tick?.workers) : [], logins, false, archStack).own); return f; };
 const keelOwn = () => tiedTo(keelStacks, archStack?.id);
 const workers = () => sorted().own;
 // A panel's worker is the one whose level in the stack is the level its handler is written for.
 const levelOf = (key) => handlers?.find((h) => h.key === key)?.level ?? key;
 const workerOf = (key) => { const own = workers().filter((w) => w.role === levelOf(key)); return own.find((w) => w.state === 'ask') ?? own.find((w) => w.state === 'on') ?? own[0]; };
-const stateWord = (w) => !w ? 'not running' : { on: 'working', ask: 'needs you', idle: 'idle' }[w.state];
+const stateWord = (w) => !w || w.state === 'off' ? 'not running' : { on: 'working', ask: 'needs you', idle: 'idle' }[w.state];
 function doing(w) {
   if (!w || w.state !== 'on') return stateWord(w);
   const own = w.kind === 'headless' ? sheet : null;
@@ -653,7 +656,7 @@ function draw() {
     return got && el('button', { type: 'button', 'data-key': k, class: got[1] ? 'new' : '', title: (got[2] === 'docs' ? (got[1] ? 'new since you opened it · ' : '') + 'the log of ' + projectName() + ', on your PC' : (got[1] ? got[1] + ' you have not seen · ' : '') + 'of ' + projectName()), onclick: () => openSignal(key) }, label, el('b', {}, String(got[0])));
   }).filter(Boolean));
   $('#agents').replaceChildren(...[...own.sort((a, b) => at_(a) - at_(b) || a.worker.localeCompare(b.worker)).map((w) =>
-    el('button', { type: 'button', class: w.role + ' ' + w.state, title: 'Open the window of ' + w.worker + ' (' + [w.login, w.role].filter(Boolean).join(', ') + ')', onclick: () => openWorker(w) }, el('span', { class: 'light' }), w.worker, el('small', {}, doing(w)))),
+    el('button', { type: 'button', class: w.role + ' ' + w.state, title: (w.state === 'off' ? 'Start ' : 'Open the window of ') + w.worker + ' (' + [w.login, w.role].filter(Boolean).join(', ') + ')', onclick: () => openWorker(w) }, el('span', { class: 'light' }), w.worker, el('small', {}, doing(w)))),
     own.length ? null : el('small', {}, !on ? 'The workers show here when your PC is connected.' : archStack && !logins ? 'The workers of a stack show to its owner, signed in to Arch.' : 'No worker is signed in to this stack on your PC.'),
     rest.length ? el('button', { type: 'button', class: 'idle', title: 'Workers of your PC on another stack, or not signed in to one', onclick: restBox }, '+' + rest.length + ' elsewhere') : null].filter(Boolean));
   drawPanes();
@@ -685,7 +688,7 @@ function drawPanes() {
     }
     pane.doing.textContent = role ? doing(w) + (w?.window ? ' · context ' + num(w.window) : '') : '';
     pane.doing.classList.toggle('warn', (w?.window ?? 0) >= 150000);
-    pane.open.hidden = !w;
+    pane.open.hidden = !w || w.state === 'off';
   });
 }
 // The workers of the PC that are not of the open stack: none is hidden, each says the login that ties it elsewhere.
@@ -996,7 +999,7 @@ function loginsBox() {
   box('Logins and levels · ' + projectName(),
     el('p', {}, 'Everyone who works on this stack signs in with a login of the stack, at a level that names the handler it reads. A worker of your PC shows here when it signs in with one of them.'),
     ...(users ? users.map((u) => {
-      const at = workers().find((w) => w.login === u.name);
+      const at = workers().find((w) => w.login === u.name && w.state !== 'off');
       return el('div', { class: 'result' },
         el('div', {}, el('strong', {}, u.name), el('span', { class: 'tag' }, u.kind === 'llm' ? 'LLM' : 'person'), u.disabled ? el('span', { class: 'tag warn' }, 'access taken away') : null),
         el('p', {}, (u.owner ? 'Owner' : cap(u.role || 'no level') + (hand(u.role) ? ' · reads the handler ' + hand(u.role) : '')) + (at ? ' · signed in: ' + at.worker : '')));
@@ -1094,7 +1097,7 @@ const press = (path, body, done) => send('/keel/api/build/' + path, body).then((
 // is its own (<tied>). On any other stack they reach the stack's own workers, each in its window on the PC.
 function runBox() {
   box('The workers of ' + projectName(), el('p', {}, 'Keel\'s own Start and Stop run the one build Keel keeps for your account, and that is not this stack. The workers of this stack start and stop on your PC, each in its window: you press there.'),
-    ...workers().map((w) => el('div', { class: 'row' }, el('span', { class: 'key grow' }, w.worker), el('small', {}, stateWord(w) ?? w.state), el('button', { type: 'button', onclick: () => openHere('/w/' + encodeURIComponent(w.worker) + '#stop', 'keel-' + w.worker) }, 'Stop'))),
+    ...workers().map((w) => el('div', { class: 'row' }, el('span', { class: 'key grow' }, w.worker), el('small', {}, stateWord(w)), w.state === 'off' ? el('button', { type: 'button', onclick: () => openWorker(w) }, 'Start') : el('button', { type: 'button', onclick: () => openHere('/w/' + encodeURIComponent(w.worker) + '#stop', 'keel-' + w.worker) }, 'Stop'))),
     el('div', { class: 'acts' }, btn('Start a worker', 'S', () => openHere('/#start=', 'keel-start'))));
 }
 const start = () => keelOwn() ? press('start', {}, 'The build is started.') : runBox();
