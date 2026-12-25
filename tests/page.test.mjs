@@ -16,9 +16,11 @@ const script = page.slice(page.indexOf("<script>"));
 // MISS"), 83 kB on 12-24 about 22:50 (the signal buttons are the queues of the open stack, read from Arch, and a queue is
 // read in a card: his words of 22:11 and 22:14, "126 frictions I need to review ... any build that gets loaded up"). The
 // page holds no unused code; it stays one file, nothing fetched.
-test("the page is light: one file, under 85 kB, nothing fetched from elsewhere", () => {
+test("the page is light: one file, under 88 kB, nothing fetched from elsewhere", () => {
   // 85 kB on 12-24 about 23:05: the bar counts for the loaded stack and the verdicts are a log on the page (his 23:00 words).
-  assert.ok(Buffer.byteLength(page) < 85_000);
+  // 88 kB on 12-25 about 12:05 (BOT WORDS): Reviews, the loaded stack's own build logs and the stack told to the site
+  // (his words 12-24 23:00 "diff , contra, drift are my logs ... reviews", 12-25 11:07 "the site should switch the data").
+  assert.ok(Buffer.byteLength(page) < 88_000);
   assert.doesNotMatch(page, /<script[^>]+src=|<link[^>]+href=|@import|https?:\/\/(?!localhost|github\.com)/);
 });
 
@@ -41,9 +43,12 @@ test("the verdicts are not held on the site: the button opens their log on the P
   // Mended 12-24 about 23:05 on OWNER WORDS 23:00: "the verdict just dumping me into arch not so much, sometimes yes I
   // will use a pin from a verdict log line to take me to the arch line". The verdicts are still held by no site of
   // ours: the browser reads them from Arch and lists them in a card, each with the way to its line in Arch.
-  assert.match(script, /got\[2\] === 'pc'\) return openHere\('\/log\/' \+ key/);
+  // Mended 12-25 about 12:05 on OWNER WORDS 12-25 11:07 ("both keel and helm were hard coded just for keel"): the log
+  // of an older config of the PC ('/log/<key>', one build's files) is gone; the whole log of the verdicts of the LOADED
+  // stack is in the PC's docs of that stack, one press from the card (tests/buildlogs.test.mjs).
   assert.match(script, /href: '\/arch\/#stack=' \+ encodeURIComponent\(archStack\.id\) \+ '&line='/);
-  assert.match(script, /openHere\('\/log\/' \+ key/);
+  assert.match(script, /openHere\('\/docs#stack=' \+ encodeURIComponent\(archStack\.id\) \+ '&log=' \+ key/);
+  assert.doesNotMatch(script, /'\/log\/'/);
 });
 
 test("the layout is kept on the site for the account, the browser's copy the fallback", () => {

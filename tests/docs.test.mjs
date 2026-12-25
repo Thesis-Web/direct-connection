@@ -79,8 +79,9 @@ test("a session that stays stalled, or waits on the user, is one row with how lo
 test("the gap and contra-diff log reads as entries: its day, who wrote it, its lines, its heading; never its body", () => {
   const text = "# Gap and contra-diff log\n\nIntro.\n\n## Block 9 · builder · 2027-01-15\n\n### E1.7 · held: a test reads the reader\n\nSECRET body of the entry.\n\n### E2.5 and E1.6 · contra-diff: ship.sh copies the page\n\nbody\n";
   assert.deepEqual(contraOf(text), [
-    { at: "2027-01-15", who: "builder", lines: ["E1.7"], what: "Block 9 · E1.7 · held: a test reads the reader" },
-    { at: "2027-01-15", who: "builder", lines: ["E2.5", "E1.6"], what: "Block 9 · E2.5 and E1.6 · contra-diff: ship.sh copies the page" },
+    // Mended 12-25 (tests/buildlogs.test.mjs): an entry now says its kind, as the log is two logs, Diff and Contra.
+    { at: "2027-01-15", who: "builder", kind: "diff", lines: ["E1.7"], what: "Block 9 · E1.7 · held: a test reads the reader" },
+    { at: "2027-01-15", who: "builder", kind: "contra", lines: ["E2.5", "E1.6"], what: "Block 9 · E2.5 and E1.6 · contra-diff: ship.sh copies the page" },
   ]);
   assert.doesNotMatch(JSON.stringify(contraOf(text)), /SECRET/);
 });
@@ -119,10 +120,12 @@ const said = [
 const src = { sheets, ledger, arch, commits, contra, said };
 const NOW = "2027-01-15T10:00:00.000Z";
 
+// Mended 12-25: Diff stands beside Contra (OWNER WORDS 12-24 23:00: "diff , contra, drift are my logs that are normally
+// part of my builds"); his order of 12-23 is kept for the rest.
 test("every log the owner named, in his order, and each row keyed on its run and its spec lines", () => {
   const { runs, logs } = logsOf(src, NOW);
   assert.deepEqual(runs.map((r) => r.id), ["T1", "T2", "T3"]);
-  assert.deepEqual(logs.map((l) => l.key), ["run", "tokens", "verdicts", "provenance", "drift", "contra", "access", "questions", "rework", "ci", "errors", "cost", "rulings", "friction", "revisions", "commits"]);
+  assert.deepEqual(logs.map((l) => l.key), ["run", "tokens", "verdicts", "provenance", "drift", "diff", "contra", "access", "questions", "rework", "ci", "errors", "cost", "rulings", "friction", "revisions", "commits"]);
   for (const log of logs) {
     assert.ok(log.label && log.from, `${log.key} says what it is and where it comes from`);
     assert.ok(log.rows.length || log.none, `${log.key} has rows or says why it has none`);
@@ -147,7 +150,9 @@ test("every log the owner named, in his order, and each row keyed on its run and
     ["T2", ["E1.7"], "2027-01-15T09:20:00.000Z", "audit-11 · Audit", "P2 · r14 · WHAT: the lint was run · WHY: on the push"],
   ]);
   assert.deepEqual(of("drift").map((r) => [r.run, r.lines, r.who, r.what]), [["T1", ["E1.7"], "observer-3", "flag to builder-9: drifts from E1.7: a stub"]]);
-  assert.deepEqual(of("contra").map((r) => [r.run, r.lines, r.at, r.who]), [["T2", ["E1.8"], "2027-01-15", "builder"]]);
+  // Mended 12-25: this entry ("silent: the port") is a gap, so it is of Diff; Contra holds the contra-diffs alone.
+  assert.deepEqual(of("diff").map((r) => [r.run, r.lines, r.at, r.who]), [["T2", ["E1.8"], "2027-01-15", "builder"]]);
+  assert.deepEqual(of("contra"), []);
   assert.deepEqual(of("questions").map((r) => [r.run, r.who, r.what]), [["T1", "judge-12", "waiting for your answer"]]);
   assert.deepEqual(of("errors").map((r) => [r.run, r.who, r.what]), [["T2", "builder-7", "stopped: error or usage limit"], ["T2", "orch-1", "stalled: no word from the model"]]);
   // Rework: a line judged again after a fail, and a line built again in a later run.
