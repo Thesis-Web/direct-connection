@@ -79,6 +79,10 @@ test("a config with no seat, no build, no repository and no stack: every agent s
   await last((one) => worker(one, "any three")?.login === "Mill-tester", "its own sign-in stands over the handed one");
   type("any three", "sign Mill-audit");
   tick = await last((one) => worker(one, "any three")?.login === "Mill-audit", "its newest sign-in stands");
+  // A `--user` that is not a sign-in to Arch names no login (seen on the hub 12-24: `systemctl --user restart` read as one).
+  type("any one", "then: systemctl --user restart thing; cat x --pass-file y");
+  await wait(1500);
+  assert.equal(worker(ticks.at(-1), "any one").login, "Mill-builder");
   // Only the name of the login leaves the PC: no path, no stack, no command.
   for (const one of ticks) assert.doesNotMatch(JSON.stringify(one), /SECRET-PATH|pass-file|arch-read|Mill Two/);
   // A prompt reaches any of them, and its screen is read: no seat of a config is asked for.

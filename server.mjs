@@ -238,6 +238,13 @@ const routes = {
       if (!fine) throw new Refused(400, "A layout is up to eight handler names of up to 40 letters.");
       next.slots = body.slots;
     }
+    // The choice of panels for each stack (owner 12-24: the page serves any stack): the id of a stack -> its places.
+    if (body.per !== undefined) {
+      const places = (list) => Array.isArray(list) && list.length <= 8 && list.every((r) => typeof r === "string" && r.length <= 40 && !/[\p{Cc}]/u.test(r));
+      const fine = body.per && typeof body.per === "object" && !Array.isArray(body.per) && Object.keys(body.per).length <= 200 && Object.entries(body.per).every(([id, list]) => /^[\w-]{0,100}$/.test(id) && places(list));
+      if (!fine) throw new Refused(400, "The panels of each stack are up to eight handler names of up to 40 letters.");
+      next.per = Object.fromEntries(Object.entries(body.per));
+    }
     if (body.archTab !== undefined) {
       if (typeof body.archTab !== "boolean") throw new Refused(400, "Whether the Arch tab shows is yes or no.");
       next.archTab = body.archTab;

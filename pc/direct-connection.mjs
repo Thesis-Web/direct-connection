@@ -117,7 +117,25 @@ function actOf(name, input) {
         return short(`Message to ${at("to")}`);
     return short(`${name} ${at("description") || at("pattern") || at("query")}`);
 }
+// ---- the login of a worker (owner 12-24: "those workers are cred's into that stack,, they are tied to it"). A worker
+// is tied to a stack by the Arch login it signs in with, and its own log says which: the `--user` of a call of Arch's
+// reader (`arch-read ... --user <login> --pass-file ...`). The login of its newest call stands (log.login); with no call
+// of its own, the login it was handed in a prompt or in a handler it read (log.handed). Only the name is kept, and only
+// the name goes in the tick. BOT WORDS: with neither it has no login, and is filed under no stack: never guessed.
+// Only a `--user` that stands beside its `--pass-file` is a sign-in (not `systemctl --user restart` in the same text).
+const signsIn = (text) => text.includes("--user") && text.includes("--pass-file");
+const NAME = String.raw`(?:\\*["'])?([A-Za-z0-9][\w.-]{0,63})(?:\\*["'])?`;
+const SIGN = new RegExp(String.raw`--user[ =]+${NAME}\s+--pass-file|--pass-file[ =]+\S+\s+--user[ =]+${NAME}(?![\w.-])`, "g");
+function loginIn(text) {
+    let found = "";
+    for (const [, one, two] of text.matchAll(SIGN)) found = one ?? two;
+    return found;
+}
+const bySession = new Map(); // the session of a log -> the log
+const loginOf = (session) => bySession.get(session)?.login || bySession.get(session)?.handed || "";
 function readEntry(log, line, live) {
+    const names = signsIn(line), answer = line.includes('"type":"assistant"');
+    if (names && !answer) log.handed = loginIn(line) || log.handed;
     // Most of a log is what tools gave back: it is passed over unread.
     if (!line.includes('"type":"assistant"') &&
         !line.includes('"custom-title"') &&
@@ -173,6 +191,12 @@ function readEntry(log, line, live) {
         }
     }
     const { id, usage, content, model } = message;
+    if (names && Array.isArray(content)) {
+        for (const part of content) {
+            const call = part.type === "tool_use" ? JSON.stringify(part.input ?? {}) : "";
+            if (signsIn(call)) log.login = loginIn(call) || log.login;
+        }
+    }
     if (id && usage && model !== "<synthetic>") {
         const now = [
             (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0),
@@ -230,8 +254,11 @@ function readLog(path) {
             sum: { fresh: 0, reread: 0, out: 0 },
             days: new Map(),
             last: 0,
+            login: "",
+            handed: "",
         };
         logs.set(path, log);
+        bySession.set(basename(path, ".jsonl"), log);
     }
     let fd;
     try {
@@ -273,6 +300,7 @@ function putSeat(one) {
     set(`worker:${one.seat}`, {
         worker: one.seat,
         role: one.role,
+        login: loginOf(one.session),
         kind: "tmux",
         status: one.status,
         model: one.model,
@@ -336,8 +364,16 @@ function tokensSoon() {
         putTokens();
     }, 1000);
 }
-// The seats that live: the status files Claude Code keeps, one for each
-// process, where the process is that of the tmux window of a seat.
+// The workers that live: the status files Claude Code keeps, one for each process, where the process is that of a tmux
+// window. Every one is a worker (owner 12-24: "an agentic app to build any arch stack that it's served"): no list of
+// seats is asked for. A seat the config of before names keeps the role it gives it; another has none here, and gets
+// its level from its login on the stack.
+const logPathOf = (session) => {
+    try {
+        for (const folder of readdirSync(transcripts)) if (existsSync(join(transcripts, folder, `${session}.jsonl`))) return join(transcripts, folder, `${session}.jsonl`);
+    } catch {}
+    return "";
+};
 const sessions = join(homedir(), ".claude", "sessions");
 async function readSessions() {
     const found = new Set();
@@ -363,9 +399,9 @@ async function readSessions() {
                 continue;
             // The window of the seat runs the session, or a shell that runs it.
             const seat = panes.get(one.pid) ?? panes.get(Number(fields[1])) ?? "";
-            const role = roleOf.get(seat);
-            if (!role)
+            if (!seat)
                 continue;
+            const role = roleOf.get(seat) ?? "";
             found.add(seat);
             let seen = seats.get(seat);
             if (!seen || seen.session !== one.sessionId) {
@@ -389,12 +425,17 @@ async function readSessions() {
                 seats.set(seat, seen);
                 // Its log is read again from the start, now as the log of a live seat. Over a copy of the keys: a log
                 // read again goes to the end of the map, and a walk of the map itself would meet it again for ever.
+                let had = false;
                 for (const path of [...logs.keys()]) {
                     if (basename(path, ".jsonl") === one.sessionId) {
+                        had = true;
                         logs.delete(path);
                         readLog(path);
                     }
                 }
+                // A session not read yet (it is no seat of a config, and wrote nothing since this half started).
+                const path = had ? "" : logPathOf(one.sessionId);
+                if (path) readLog(path);
             }
             seen.status = one.status ?? "idle";
             putSeat(seen);
@@ -991,7 +1032,8 @@ const of = (prefix) => [...things].filter(([name]) => name.startsWith(prefix)).m
 function tick() {
   const workers = of("worker:").sort((a, b) => a.worker.localeCompare(b.worker));
   const stack = things.get("stack"), repo = things.get("git"), counted = things.get("tokens")?.by ?? {};
-  const at = ["builder", "judge", "audit"].map((role) => workers.find((one) => one.role === role && isOn(one) && one.id)).find(Boolean);
+  // "Working on", still of the one build of the config (per stack: step 2 of the design): its seats, in its own order.
+  const at = config.seats.map(({ seat }) => workers.find((one) => one.worker === seat && isOn(one) && one.id)).find(Boolean);
   const tokens = {};
   let reread = 0;
   for (const one of Object.values(counted).filter(({ fresh }) => fresh !== null)) {
@@ -1004,6 +1046,8 @@ function tick() {
     port,
     workers: workers.map((one) => ({
       worker: one.worker, role: one.role, kind: one.kind, id: one.id, step: one.steps, window: one.window,
+      // The Arch login it signs in with, the name only: the page files the worker under the stack of that login.
+      login: one.login ?? "",
       state: isAsking(one) ? "ask" : isOn(one) ? "on" : isStopped(one) ? "stopped" : "idle",
       // Its CLI, and how long nothing has moved in its log, by the minute (so the tick does not change each second).
       cli: one.cli ?? "claude",
@@ -1134,9 +1178,10 @@ function keepHandler(name, text) {
   renameSync(`${file}.next`, file);
   return file;
 }
-function seatOf(worker) {
+function seatOf(worker, living = true) {
   if (!config.type) throw new Error("Prompts are turned off in the config of Direct Connection on this PC.");
-  const own = config.seats.find(({ seat }) => seat === String(worker));
+  // A seat of the config, or any worker living in a window of this PC.
+  const own = config.seats.find(({ seat }) => seat === String(worker)) ?? (living && seats.has(String(worker)) ? { seat: String(worker), role: "" } : null);
   if (!own) throw new Error(`${worker} is not a seat of this build.`);
   return own;
 }
@@ -1187,7 +1232,8 @@ const posts = {
   },
   // A seat of another CLI starts with its own command: the seat's, else its CLI's ("{model}" is the seat's model).
   start: async ({ worker }) => {
-    const { model, effort, cli, start: command } = seatOf(worker);
+    // Start is still for a seat of the config, which says how it starts (for any stack: step 3 of the design).
+    const { model, effort, cli, start: command } = seatOf(worker, false);
     if (!cli || cli === "claude") return start(String(worker), { command: config.start, model, effort });
     return start(String(worker), { command: command ?? clis[cli]?.start ?? [clis[cli]?.run?.[0] ?? cli], model, claude: false });
   },

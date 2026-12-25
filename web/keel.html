@@ -225,8 +225,21 @@ function el(tag, props = {}, ...kids) {
   node.append(...kids.filter((x) => x !== null && x !== undefined));
   return node;
 }
-const ORDER = ['builder', 'audit', 'judge', 'orch', 'observer', 'arch'];
-const VERB = { builder: 'building', audit: 'auditing', judge: 'judging', orch: 'orchestrating', observer: 'watching', arch: 'on the stack' };
+// <filed> The workers of the open stack (owner 12-24: "the active stack is in the drop down and those workers are cred's
+// into that stack,, they are tied to it"): a worker of the PC is of the stack when the Arch login it signs in with is a
+// login of that stack, and its level there is its role here. One with no login is of no stack, never guessed; a seat of
+// the PC's older config (it has a role there) with no login stays on the build that config names (`counted`).
+const levelsBy = (users) => new Map((users ?? []).filter((u) => !u.disabled && u.role).map((u) => [u.name, u.role]));
+function filed(list, logins, counted) {
+  const own = [], rest = [];
+  for (const w of list ?? []) {
+    const level = w.login ? logins?.get(w.login) : counted ? w.role : '';
+    if (level) own.push({ ...w, role: level });
+    else rest.push(w);
+  }
+  return { own, rest };
+}
+// </filed>
 const SIGNALS = [['friction', 'Friction', 'F'], ['diff', 'Diff', 'D'], ['contra', 'Contra', 'C'], ['drift', 'Drift', 'T'], ['judgements', 'Judgements', 'U'], ['verdicts', 'Verdicts', 'V'], ['requests', 'Requests', 'R'], ['questions', 'Questions', 'Q']];
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
 const num = (v) => v >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? Math.round(v / 1e3) + 'k' : String(v || 0);
@@ -236,7 +249,7 @@ const mem = {
 };
 // The sign-in of Keel, in memory only; a reload gets it back by a cookie no script can read.
 let token = null, account = '', tick = null, on = false, paired = false;
-let handlers = null, canEdit = false, handRev = 0, archStack = null, sheet = null, retry = 0;
+let handlers = null, canEdit = false, handRev = 0, archStack = null, sheet = null, retry = 0, logins = null, loginsFor = null, named = '';
 // The project open here: the stack of Arch named in the address, as Arch keeps it (else the one the PC runs).
 let want = new URLSearchParams(location.hash.slice(1)).get('stack'), projects = [];
 // The Keel stacks of the account, kept by the site; one with no Arch stack is named by #keel=<its id> (part 2).
@@ -285,7 +298,7 @@ $('#login').onsubmit = async (e) => {
 };
 function leave(text) {
   token = null;
-  tick = handlers = archStack = keelStack = sheet = null;
+  tick = handlers = archStack = keelStack = sheet = logins = loginsFor = null;
   projects = [];
   keelStacks = [];
   archIn = false;
@@ -323,13 +336,13 @@ async function readLayout() {
     if (mem.get('slots', null) || mem.get('archTab', null) !== null || mem.get('helmTab', null) !== null) keepLayout();
     return;
   }
-  if (Array.isArray(got.layout.slots)) mem.set('slots', got.layout.slots);
+  if (got.layout.per ?? got.layout.slots) mem.set('slots', got.layout.per ?? got.layout.slots);
   if (typeof got.layout.archTab === 'boolean') mem.set('archTab', got.layout.archTab);
   if (typeof got.layout.helmTab === 'boolean') mem.set('helmTab', got.layout.helmTab);
   draw();
 }
 function keepLayout() {
-  void send('/direct/layout', { slots: mem.get('slots', []).slice(0, 8).map((r) => String(r ?? '')), archTab: mem.get('archTab', true) !== false, helmTab: mem.get('helmTab', true) !== false }).catch(() => toast('The layout is kept in this browser only: the site did not take it.'));
+  void send('/direct/layout', { per: keptSlots(), archTab: mem.get('archTab', true) !== false, helmTab: mem.get('helmTab', true) !== false }).catch(() => toast('The layout is kept in this browser only: the site did not take it.'));
 }
 
 // ---- the ticks of the PC. The page asks once and is answered when something
@@ -350,6 +363,9 @@ async function ticks() {
       renewPC(got);
       if (rev !== undefined && tick?.stack?.revision !== rev) void readArch();
       if (tick?.workers.some((w) => w.kind === 'headless')) void readSheet();
+      // A login the page has not seen (a worker signed in, or a login was added in Arch): the logins are read again.
+      const now = [...new Set((tick?.workers ?? []).map((w) => w.login).filter(Boolean))].sort().join();
+      if (now !== named && (named = now)) void readLogins(true);
       if (mem.get('verdicts') === undefined || mem.get('verdicts', null) === null) if (tick?.stack) mem.set('verdicts', tick.stack.verdicts[1]);
       draw();
     } catch (error) {
@@ -409,14 +425,28 @@ async function readArch() {
     projects = stacks;
     keelStack = keelStacks.find((k) => k.id === wantKeel) ?? keelStacks.find((k) => want && k.arch === want) ?? null;
     archStack = keelStack ? stacks.find((s) => s.id === keelStack.arch) ?? null
-      : stacks.find((s) => s.id === want) ?? stacks.find((s) => s.title === (tick?.build ?? 'Keel')) ?? null;
+      : stacks.find((s) => s.id === want) ?? stacks.find((s) => s.title === pcBuild()) ?? stacks[0] ?? null;
     keelStack ??= (archStack && keelStacks.find((k) => k.arch === archStack.id)) || null;
     void readGit();
+    void readLogins();
     const got = archStack ? await send('/api/handlers', { stack: archStack.id }) : {};
     handlers = got.list ?? null;
     canEdit = !!got.can;
     handRev = got.rev ?? 0;
   } catch { handlers = null; canEdit = false; }
+  draw();
+}
+
+// The logins of the open stack, each with its level, as Arch answers its owner (`users`): they say which workers of the
+// PC are this stack's. null: not read (no Arch stack, or a sign-in that is not the stack's owner).
+async function readLogins(again) {
+  const id = archStack?.id ?? '';
+  if (id === loginsFor && !again) return;
+  if (id !== loginsFor) logins = null;
+  loginsFor = id;
+  const got = id ? await send('/api/users', { stack: id }).catch(() => null) : null;
+  if (loginsFor !== id) return;
+  logins = Array.isArray(got) ? levelsBy(got) : null;
   draw();
 }
 
@@ -451,31 +481,44 @@ async function readGit() {
   projGit = secure(url) ? url + (got.web.kind === 'github' && got.branch ? '/tree/' + got.branch.split('/').map(encodeURIComponent).join('/') : '') : '';
 }
 function openGit() {
-  const web = (archStack && projGit) || (ours() ? tick?.git?.web : '');
+  const web = (archStack && projGit) || (counted() ? tick?.git?.web : '');
   if (secure(web)) return void window.open(web, '_blank', 'noopener');
   toast(!archStack ? 'No git host is known for this build yet.' : projGit === null ? 'Reading the git of this project: press again.' : 'No git is connected to this project in Arch yet.');
   if (projGit === '') { gitFor = null; void readGit(); }
 }
 
 // ---- the drawing
-const slots = () => { const kept = mem.get('slots', []); return Array.from({ length: 8 }, (_, i) => kept[i] ?? ORDER[i] ?? ''); };
-// The numbers of the PC are of the build it runs: they show on that project only.
-const projectName = () => archStack?.title ?? keelStack?.name ?? tick?.build ?? 'Keel';
-const ours = () => !tick || tick.build === projectName();
-// The workers of the PC show on every project (owner 12-24); only the open project's own count for its panels and numbers.
-const pcWorkers = () => (on ? tick?.workers ?? [] : []);
-const workers = () => (ours() ? pcWorkers() : []);
-const workerOf = (role) => { const own = workers().filter((w) => w.role === role); return own.find((w) => w.state === 'ask') ?? own.find((w) => w.state === 'on') ?? own[0]; };
+// The panels are the open stack's own handlers, in the stack's own order (owner 12-24: "none of the handlers in the page
+// are the correct handlers"); a choice of panels made here is kept for that stack. The one list kept before this is
+// used on a stack that has every handler it names.
+const names = () => (handlers ?? []).map((h) => h.key);
+const stackKey = () => archStack?.id ?? keelStack?.id ?? '';
+const keptSlots = () => { const all = mem.get('slots', {}); return Array.isArray(all) ? { '': all } : all ?? {}; };
+function slots() {
+  const all = keptSlots(), old = all[''], own = names();
+  const kept = all[stackKey()] ?? (old?.some(Boolean) && old.filter(Boolean).every((k) => own.includes(k)) ? old : own);
+  return Array.from({ length: 8 }, (_, i) => kept[i] ?? '');
+}
+const projectName = () => archStack?.title ?? keelStack?.name ?? '';
+// The tokens, the signals and "working on" are still counted by the PC for the one build its config names: they show
+// on that project only (per stack: step 2 of the design).
+const pcBuild = () => tick?.stack?.name ?? tick?.build ?? '';
+const counted = () => !!tick && pcBuild() === projectName();
+const sorted = () => filed(on ? tick?.workers : [], logins, counted());
+const workers = () => sorted().own;
+// A panel's worker is the one whose level in the stack is the level its handler is written for.
+const levelOf = (key) => handlers?.find((h) => h.key === key)?.level ?? key;
+const workerOf = (key) => { const own = workers().filter((w) => w.role === levelOf(key)); return own.find((w) => w.state === 'ask') ?? own.find((w) => w.state === 'on') ?? own[0]; };
 const stateWord = (w) => !w ? 'not running' : { on: 'working', ask: 'needs you', idle: 'idle' }[w.state];
 function doing(w) {
   if (!w || w.state !== 'on') return stateWord(w);
   const own = w.kind === 'headless' ? sheet : null;
-  return [VERB[w.role] ?? 'working', own ? 'turn ' + own.turn : null, w.id || own?.block, own && retry ? 'retry ' + retry : null, w.step ? 'step ' + w.step : null].filter(Boolean).join(' · ');
+  return ['working', own ? 'turn ' + own.turn : null, w.id || own?.block, own && retry ? 'retry ' + retry : null, w.step ? 'step ' + w.step : null].filter(Boolean).join(' · ');
 }
 function draw() {
   if ($('#main').hidden) return;
-  const t = ours() ? tick : null, stack = t?.stack;
-  $('#project').textContent = projectName() + ' ▾';
+  const t = counted() ? tick : null, stack = t?.stack, { own, rest } = sorted(), order = names().map(levelOf), at_ = (w) => (order.indexOf(w.role) + 1 || 99);
+  $('#project').textContent = (projectName() || 'Projects') + ' ▾';
   $('#rev').textContent = stack ? 'r' + stack.revision : '';
   $('#pc').replaceChildren(el('span', { class: 'light ' + (on ? 'good' : 'off') }), on ? ' your PC is connected' : paired ? ' your PC is off' : ' no PC connected');
   $('#connect').hidden = on || paired;
@@ -489,17 +532,18 @@ function draw() {
     }))) : null,
     stat('Working on', el('strong', {}, at ? 'section ' + sect + ', ' + at[0] : 'nothing')),
     stat('Tokens', el('strong', {}, num(Object.values(t.tokens).reduce((a, b) => a + b, 0)))),
-    ...ORDER.filter((r) => t.tokens[r]).map((r) => el('span', { class: r }, el('i', {}, r + ' '), el('strong', {}, num(t.tokens[r])))),
-  ].filter(Boolean) : [el('span', {}, tick ? 'Your PC runs ' + tick.build + '. Its numbers show on that project.' : 'The numbers of the build come from your PC, by Direct Connection.')]));
+    ...Object.keys(t.tokens).sort().filter((r) => r && t.tokens[r]).map((r) => el('span', { class: r }, el('i', {}, r + ' '), el('strong', {}, num(t.tokens[r])))),
+  ].filter(Boolean) : [el('span', {}, tick && pcBuild() ? 'Your PC counts tokens and signals for ' + pcBuild() + ' only, so far.' : 'The numbers of the build come from your PC, by Direct Connection.')]));
   $('#tools').replaceChildren(...SIGNALS.map(([key, label, k]) => {
     const [n, fresh] = key === 'verdicts' && !t?.signals?.verdicts ? [stack?.verdicts[0] ?? 0, stack && stack.verdicts[1] > mem.get('verdicts', '') ? 1 : 0]
       : key === 'questions' ? [(t?.signals[key]?.[0] ?? 0) + workers().filter((w) => w.state === 'ask').length, workers().filter((w) => w.state === 'ask').length]
       : t?.signals[key] ?? [0, 0];
     return el('button', { type: 'button', 'data-key': k, class: fresh ? 'new' : '', title: key === 'verdicts' && !t?.signals?.verdicts ? 'The verdicts, in Arch' : fresh ? fresh + ' you have not seen' : '', onclick: () => openSignal(key) }, label, el('b', {}, String(n)));
   }));
-  $('#agents').replaceChildren(...(pcWorkers().length ? [...(ours() ? [] : [el('small', {}, 'Your PC runs ' + tick.build + ':')]), ...pcWorkers().slice().sort((a, b) => ORDER.indexOf(a.role) - ORDER.indexOf(b.role)).map((w) =>
-    el('button', { type: 'button', class: w.role + ' ' + w.state, title: 'Open the window of ' + w.worker, onclick: () => openWorker(w) }, el('span', { class: 'light' }), w.worker, el('small', {}, doing(w))))]
-    : [el('small', {}, on ? 'No worker is running.' : 'The workers show here when your PC is connected.')]));
+  $('#agents').replaceChildren(...[...own.sort((a, b) => at_(a) - at_(b) || a.worker.localeCompare(b.worker)).map((w) =>
+    el('button', { type: 'button', class: w.role + ' ' + w.state, title: 'Open the window of ' + w.worker + ' (' + [w.login, w.role].filter(Boolean).join(', ') + ')', onclick: () => openWorker(w) }, el('span', { class: 'light' }), w.worker, el('small', {}, doing(w)))),
+    own.length ? null : el('small', {}, !on ? 'The workers show here when your PC is connected.' : archStack && !logins ? 'The workers of a stack show to its owner, signed in to Arch.' : 'No worker is signed in to this stack on your PC.'),
+    rest.length ? el('button', { type: 'button', class: 'idle', title: 'Workers of your PC on another stack, or not signed in to one', onclick: restBox }, '+' + rest.length + ' elsewhere') : null].filter(Boolean));
   drawPanes();
   $('#info').textContent = account + ' · ' + (slots()[page] ? cap(slots()[page]) : 'Empty') + ' ' + (page + 1) + ' of ' + ($('#gridB').hidden ? 4 : 8);
 }
@@ -532,8 +576,13 @@ function drawPanes() {
     pane.open.hidden = !w;
   });
 }
+// The workers of the PC that are not of the open stack: none is hidden, each says the login that ties it elsewhere.
+function restBox() {
+  box('Other workers on your PC', el('p', {}, 'A worker shows on a stack when it signs in to Arch with a login of that stack. These run on your PC with a login of another stack, or with none that their log shows.'),
+    ...sorted().rest.map((w) => el('div', { class: 'row' }, el('span', { class: 'key grow' }, w.worker), el('small', {}, (w.login || 'not signed in to a stack') + ' · ' + stateWord(w)), el('button', { type: 'button', onclick: () => openWorker(w) }, 'Window'))));
+}
 function newPane(i) {
-  const pane = { name: el('span', { class: 'name' }), count: el('small'), doing: el('span', { class: 'doing' }), jump: el('select', { class: 'jump', 'aria-label': 'Jump to section' }), body: el('div', { class: 'scroll' }), cards: [] };
+  const pane = { i, name: el('span', { class: 'name' }), count: el('small'), doing: el('span', { class: 'doing' }), jump: el('select', { class: 'jump', 'aria-label': 'Jump to section' }), body: el('div', { class: 'scroll' }), cards: [] };
   pane.open = el('button', { type: 'button', class: 'tiny', 'data-key': 'W', title: 'See this worker at work, and type to it', onclick: () => { show(i); const w = workerOf(slots()[i]); if (w) openWorker(w); } }, 'Window');
   pane.change = el('button', { type: 'button', class: 'tiny', 'data-key': 'H', title: 'Put another handler in this place', onclick: () => { show(i); pickBox(i); } }, 'Handler');
   pane.jump.onchange = () => { mark(pane, Number(pane.jump.value)); pane.cards[pane.at]?.scrollIntoView({ block: 'start' }); pane.jump.value = ''; };
@@ -574,9 +623,11 @@ function fill(pane) {
   });
   pane.count.textContent = pane.cards.length || '';
   pane.jump.replaceChildren(el('option', { value: '' }, 'Jump to section'), ...pane.cards.map((c, i) => el('option', { value: i }, tag + (i + 1) + ' · ' + c.name)));
-  pane.body.replaceChildren(...(pane.cards.length ? [...pane.cards, goneNotes(pane, notes)].filter(Boolean) : [pane.role && pane.why === 'none'
+  // Why a place is empty: said once, in the first place, when no handler is read at all.
+  const first = pane.role || !pane.i;
+  pane.body.replaceChildren(...(pane.cards.length ? [...pane.cards, goneNotes(pane, notes)].filter(Boolean) : [first && pane.why === 'none'
     ? el('p', { class: 'empty' }, 'No Arch project found for this project.', ' ', el('button', { type: 'button', class: 'tiny', onclick: (e) => { e.stopPropagation(); void addArch(); } }, 'Add new'))
-    : el('p', { class: 'empty' }, !pane.role ? 'Press Handler to put one here.' : handlers ? 'Arch has no handler named ' + pane.role + ' in this stack.' : 'The handlers are in Arch. Sign in to Arch with the same name and password to see them.')]));
+    : el('p', { class: 'empty' }, handlers ? (pane.role ? 'Arch has no handler named ' + pane.role + ' in this stack.' : 'Press Handler to put one here.') : first ? 'The handlers are in Arch. Sign in to Arch with the same name and password to see them.' : '')]));
 }
 // ---- A panel edits its handler line by line, in its place (owner 12-24: "a line editor ... the same editor that [Arch]
 // uses but desined for keel"). The line is edited as written in Arch (its <places> not filled in) and the handler is saved
@@ -773,11 +824,10 @@ function box(title, ...kids) {
   if (!d.open) d.showModal();
 }
 function pickBox(i) {
-  const names = [...new Set([...ORDER, ...(handlers ?? []).map((h) => h.key)])];
-  box('Handler in place ' + (i + 1), ...[...names, ''].map((name) => el('div', { class: 'row ' + name }, el('span', { class: 'key' }, name ? cap(name) : 'Leave it empty'), el('button', { type: 'button', onclick: () => {
+  box('Handler in place ' + (i + 1), ...[...names(), ''].map((name) => el('div', { class: 'row ' + name }, el('span', { class: 'key' }, name ? cap(name) : 'Leave it empty'), el('button', { type: 'button', onclick: () => {
     const now = slots();
     now[i] = name;
-    mem.set('slots', now);
+    mem.set('slots', { ...keptSlots(), [stackKey()]: now });
     keepLayout();
     $('#dlg').close();
     draw();
