@@ -83,8 +83,10 @@ test("a config with no seat, no build, no repository and no stack: every agent s
   type("any one", "then: systemctl --user restart thing; cat x --pass-file y");
   await wait(1500);
   assert.equal(worker(ticks.at(-1), "any one").login, "Mill-builder");
-  // Only the name of the login leaves the PC: no path, no stack, no command.
-  for (const one of ticks) assert.doesNotMatch(JSON.stringify(one), /SECRET-PATH|pass-file|arch-read|Mill Two/);
+  // Only names leave the PC: no path, no command. MENDED 12-25 about 11:55 CST: this line also refused the NAME of the
+  // stack ("Mill Two"), a bot's choice of 12-24; the name of the stack a worker signs in to must go, or a login that
+  // is on two stacks shows its worker on both (seen live: Claude-audit is a login of two stacks of the owner).
+  for (const one of ticks) assert.doesNotMatch(JSON.stringify(one), /SECRET-PATH|pass-file|arch-read/);
   // A prompt reaches any of them, and its screen is read: no seat of a config is asked for.
   const own = { origin: at };
   assert.equal((await call(`${at}/api/type`, { method: "POST", body: { worker: "any two", text: "typed from the window" }, headers: own })).status, 200);
@@ -102,4 +104,51 @@ test("the config of before still works: its seats keep the role it gives them, a
   assert.equal(worker(tick, "old builder").login, "");
   assert.equal(worker(tick, "new comer").role, "");
   assert.equal(tick.build, "Try");
+});
+
+// OWNER WORDS 12-25 11:07 (JOB-MENUS last entry): "fixing the worker run lights on helm which are not working with the
+// active build ... if I switch builds the site should switch the data to the new active build stack". FOUND 12-25: three
+// workers of the running build showed no login (two were handed the way in with `--user <login>` and had not signed in
+// since they were cleared; one was started again), and a login of two stacks put its worker on both. BOT WORDS: so the
+// tick names, beside the login, the STACK the sign-in names (`--stack`, the name only); a worker handed the way in to
+// a stack is of that stack before its first sign-in; and the PC keeps worker -> last login and stack (names only, in
+// its own folder) and uses them while the worker's current log shows none.
+test("each worker names the stack its sign-in names; one handed the way in to a stack names that stack before it signs in", async (t) => {
+  const { last } = await pcWith(t, {}, ["st one", "st two"]);
+  type("st one", "sign Mill-builder");
+  let tick = await last((one) => worker(one, "st one")?.login === "Mill-builder", "signed in");
+  assert.equal(worker(tick, "st one").stack, "Mill Two");
+  assert.equal(worker(tick, "st two").stack, "", "no sign-in, nothing handed: no stack, not a guess");
+  type("st two", 'read your handler: node arch-read.mjs https://arch.test --stack "Other Stack" --user <login> --pass-file creds/<role>.pass info');
+  tick = await last((one) => worker(one, "st two")?.stack === "Other Stack", "the stack it was handed the way in to");
+  assert.equal(worker(tick, "st two").login, "", "a placeholder is no login");
+});
+
+test("a worker started again under the same name keeps its last login and stack until it signs in anew; the PC keeps names only", async (t) => {
+  const { last, dir } = await pcWith(t, {}, ["keeps"]);
+  type("keeps", "sign Mill-judge");
+  await last((one) => worker(one, "keeps")?.login === "Mill-judge", "signed in");
+  tmux("kill-session", "-t", "=keeps");
+  await last((one) => !worker(one, "keeps"), "it ended");
+  tmux("new-session", "-d", "-s", "keeps", "-c", home, "-x", "100", "-y", "30", process.execPath, fake, "--name", "keeps");
+  let tick = await last((one) => worker(one, "keeps"), "it runs again, a new session with an empty log");
+  assert.equal(worker(tick, "keeps").login, "Mill-judge");
+  assert.equal(worker(tick, "keeps").stack, "Mill Two");
+  const keptText = readFileSync(join(dir, "workers.json"), "utf8");
+  assert.match(keptText, /Mill-judge/);
+  assert.doesNotMatch(keptText, /SECRET-PATH|pass-file|arch-read|\//, "names only: no path, no command");
+  type("keeps", "sign Mill-audit");
+  tick = await last((one) => worker(one, "keeps")?.login === "Mill-audit", "a newer sign-in replaces it");
+});
+
+// OWNER WORDS 12-24 23:00: "the whole ... Keel app is for the active build". Hand-off item 1: the PC counted tokens only
+// for the seats of its config. BOT WORDS: every worker is counted, by its name, with its login and stack beside the
+// count, so a page sums the workers of its own stack, also the ones that no longer run.
+test("the tokens of every worker are counted by its name, with no seat in a config; its login and stack stand beside the count", async (t) => {
+  const { last } = await pcWith(t, {}, ["counted one"]);
+  type("counted one", "sign Mill-builder");
+  const tick = await last((one) => (one.spent?.["counted one"]?.[2] ?? 0) > 0, "its tokens are counted");
+  const [role, cli, inAll, , login, stack] = tick.spent["counted one"];
+  assert.deepEqual([role, cli, login, stack], ["", "claude", "Mill-builder", "Mill Two"]);
+  assert.ok(inAll >= 15);
 });

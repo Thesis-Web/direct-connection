@@ -82,3 +82,36 @@ test("with no PC, or the logins not read, nothing is claimed", () => {
   assert.deepEqual(filed(undefined, levelsBy(pulse), false), { own: [], rest: [] });
   assert.deepEqual(filed(pc, null, false).own, []);
 });
+
+// OWNER WORDS 12-25 11:07: "if I switch builds the site should switch the data to the new active build stack ... all the
+// docs, workers, handlers displayed and served should be for that build stack". BOT WORDS 12-25: the tick names the
+// stack a worker's sign-in names; the page is given the open stack (its id and title) and files by it first.
+const mie = { id: "id-pulse", title: "Pulse" }, other = { id: "id-mill", title: "Mill" };
+test("a login on two stacks: a worker whose sign-in names one of them shows on that one only (by title or by id)", () => {
+  const list = [{ worker: "shared", login: "Both-audit", stack: "Mill", role: "" }, { worker: "by id", login: "Both-audit", stack: "id-pulse", role: "" }];
+  assert.deepEqual(names(filed(list, levelsBy(pulse), false, mie).own), ["by id"]);
+  assert.deepEqual(names(filed(list, levelsBy(mill), false, other).own), ["shared"]);
+  assert.equal(filed(list, levelsBy(mill), false, other).own[0].role, "judge");
+});
+
+test("a worker handed the way in to the open stack, not signed in yet, is of that stack with no level; of another stack it is not", () => {
+  const list = [{ worker: "orch", login: "", stack: "Pulse", role: "" }];
+  const got = filed(list, levelsBy(pulse), false, mie);
+  assert.deepEqual(names(got.own), ["orch"]);
+  assert.equal(got.own[0].role, "");
+  assert.deepEqual(filed(list, levelsBy(mill), false, other).own, []);
+});
+
+test("a visitor who may not read the stack's logins still sees the workers whose sign-in names the open stack", () => {
+  const list = [{ worker: "named", login: "Pulse-builder", stack: "Pulse", role: "" }, { worker: "unnamed", login: "Pulse-builder", stack: "", role: "" }];
+  assert.deepEqual(names(filed(list, null, false, mie).own), ["named"]);
+});
+
+test("a sign-in that names the open stack with a login taken away there, or one the stack does not hold, ties nothing", () => {
+  const list = [{ worker: "gone", login: "Taken-away", stack: "Pulse", role: "" }, { worker: "odd", login: "Nobody", stack: "Pulse", role: "" }];
+  assert.deepEqual(filed(list, levelsBy(pulse), false, mie).own, []);
+});
+
+test("a tick that names no stack is filed by the login alone, as before", () => {
+  assert.deepEqual(names(filed(pc, levelsBy(pulse), false, mie).own), ["pulse builder", "pulse judge", "pulse tester", "shared"]);
+});

@@ -503,3 +503,8 @@ test("Git opens the repository of the open project, as Arch has it connected, at
   assert.ok(script.includes("'No git is connected to this project in Arch yet.'"));
   assert.match(fn("readArch"), /void readGit\(\);/);
 });
+
+// OWNER WORDS 12-25 11:07: "if I switch builds the site should switch the data to the new active build stack".
+test("the workers are filed by the open stack: the page hands its id and title to the lines that file them", () => {
+  assert.match(page, /filed\(on \? tick\?\.workers : \[\], logins, counted\(\), archStack\)/);
+});
