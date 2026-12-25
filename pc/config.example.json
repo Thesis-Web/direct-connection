@@ -1,34 +1,4 @@
 {
   "site": "https://exnulla.com",
-  "port": 8797,
-  "build": "My build",
-  "since": "2026-12-01T00:00:00Z",
-  "type": true,
-  "restart": "hand",
-  "repo": "/path/to/the/repo/of/the/build",
-  "start": ["claude", "--name", "{seat}"],
-  "seats": [
-    {
-      "seat": "builder",
-      "role": "builder",
-      "model": "claude-opus-5-5"
-    },
-    {
-      "seat": "judge",
-      "role": "judge"
-    }
-  ],
-  "logs": {
-    "friction": {
-      "label": "Friction",
-      "path": "/path/to/friction-log.md",
-      "entry": "^### (.*)"
-    },
-    "requests": {
-      "label": "Requests"
-    },
-    "questions": {
-      "label": "Questions"
-    }
-  }
+  "port": 8797
 }

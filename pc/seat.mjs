@@ -294,12 +294,13 @@ export async function answer(seat, how, value) {
 async function shell([verb, seat, ...rest]) {
   const last = async (n) => (await screenOf(seat)).filter((line) => line.trim() !== "").slice(-n).join("\n");
   if (verb === "start" && seat) {
-    let config = {};
+    // As it last ran here, kept by the PC half in its folder (workers.json); else Claude Code under the seat's name.
+    let own = {};
     try {
-      config = JSON.parse(readFileSync(join(process.env.DIRECT_HOME || join(homedir(), ".config", "direct-connection"), "config.json"), "utf8"));
+      own = JSON.parse(readFileSync(join(process.env.DIRECT_HOME || join(homedir(), ".config", "direct-connection"), "workers.json"), "utf8"))[seat] ?? {};
     } catch {}
-    const own = (config.seats ?? []).find((one) => one.seat === seat) ?? {};
-    const { started } = await start(seat, { command: config.start, model: own.model, effort: own.effort });
+    const cwd = own.folder && existsSync(own.folder) ? own.folder : homedir();
+    const { started } = await start(seat, own.run?.length ? { command: own.run, cwd, claude: false } : { cwd });
     console.log(started ? `STARTED: ${seat}` : `THERE: ${seat} was running already`);
     if (!rest.includes("--detached") && process.stdout.isTTY) spawnSync("tmux", ["attach", "-t", `=${seat}`], { stdio: "inherit" });
   } else if (verb === "clear" && seat && rest[0]) {

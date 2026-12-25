@@ -219,7 +219,7 @@ if (view === 'w') {
   // Only from the site of this PC; the window says it got it, so the page stops sending. Nothing is done until the user presses.
   addEventListener('message', (e) => {
     const h = e.data?.handler;
-    if (e.origin !== things.get('build')?.site || typeof h?.text !== 'string' || typeof h.name !== 'string') return;
+    if (e.origin !== things.get('pc')?.site || typeof h?.text !== 'string' || typeof h.name !== 'string') return;
     e.source?.postMessage({ dc: 'got' }, e.origin);
     if (given?.text === h.text && given.name === h.name && !hand.hidden) return;
     given = { name: h.name.slice(0, 200), text: h.text };
@@ -284,25 +284,6 @@ if (view === 'w') {
     if (wantStop && kind === 'tmux') { wantStop = false; stopGo.focus(); }
   };
   field.focus();
-} else if (view === 'log') {
-  const main = el('main');
-  document.body.append(main);
-  let shown = '', fresh = null;
-  paint = () => {
-    const own = things.get('signal:' + arg);
-    if (!own || shown === JSON.stringify(own.entries)) return;
-    shown = JSON.stringify(own.entries);
-    fresh = own.fresh;
-    document.title = own.label + ' · Keel';
-    $('#title').textContent = own.label;
-    $('#state').textContent = own.from;
-    const asking = arg === 'questions' ? of('worker:').filter((w) => word(w) === 'needs you') : [];
-    main.replaceChildren(...asking.map((w) => el('div', { class: 'row ' + w.role }, el('a', { href: '/w/' + encodeURIComponent(w.worker) }, w.worker), el('span', {}, 'has a question on its screen'))),
-      ...[...own.entries].reverse().map((e, i) => el('div', { class: 'entry' + (i < fresh ? ' new' : '') }, e.at ? el('small', {}, new Date(e.at).toLocaleString()) : null, e.text, e.more ? el('small', {}, e.more.trim()) : null, webLink(e.link) ? el('a', { href: e.link, target: '_blank', rel: 'noopener' }, 'Open in Arch') : null)),
-      own.entries.length || asking.length ? '' : el('p', {}, own.from ? 'Nothing here yet.' : arg === 'drift' ? 'No drift log is set up for this build.' : 'Nothing is waiting.'),
-      own.n > own.entries.length ? el('p', {}, 'The newest ' + own.entries.length + ' of ' + own.n + ' are shown.') : '');
-    if (own.fresh) void post('seen', { signal: arg }).catch(() => {});
-  };
 } else if (view === 'pair') {
   const main = el('main'), code = location.hash.slice(1);
   history.replaceState(null, '', '/pair');
@@ -326,8 +307,8 @@ if (view === 'w') {
     const site = things.get('site'), by = Object.entries(things.get('tokens')?.by ?? {}).sort(([, a], [, b]) => b.fresh + b.out - a.fresh - a.out);
     $('#state').textContent = site?.on ? 'connected to ' + site.account : 'not connected to the site';
     main.replaceChildren(el('h1', {}, 'Workers'), ...of('worker:').map((w) => el('div', { class: 'row ' + w.role + ' ' + cls(w) }, el('span', { class: 'light' }), el('span', {}, el('a', { href: '/w/' + encodeURIComponent(w.worker) }, w.worker), ' ', word(w) === 'working' ? w.act : w.task ? 'last: ' + w.task : ''), el('small', {}, (w.login ? 'login ' + w.login : 'not signed in to a stack') + ' · ' + (word(w) === 'stopped' ? stopped(w) : word(w))))),
-      ...(things.get('seats') ?? []).filter(({ seat }) => !things.has('worker:' + seat)).map(({ seat, role }) => el('div', { class: 'row ' + role }, el('span', { class: 'light' }), el('span', {}, seat, ' ', el('small', {}, 'not running')), el('button', { type: 'button', class: 'tiny' + (seat === wantStart ? ' accent' : ''), 'data-seat': seat, onclick: () => begin(seat) }, 'Start'))),
-      el('h1', {}, 'Logs'), ...[...things].filter(([k]) => k.startsWith('signal:')).map(([k, s]) => el('div', { class: 'row' }, el('a', { href: '/log/' + k.slice(7) }, s.label), el('span', {}, String(s.n)), s.fresh ? el('small', { class: 'warn' }, s.fresh + ' new') : null)),
+      ...(things.get('known') ?? []).map(({ worker, login }) => el('div', { class: 'row' }, el('span', { class: 'light' }), el('span', {}, worker, ' ', el('small', {}, 'not running' + (login ? ' · login ' + login : ''))), el('button', { type: 'button', class: 'tiny' + (worker === wantStart ? ' accent' : ''), 'data-seat': worker, title: 'Open it again as it last ran on this PC', onclick: () => begin(worker) }, 'Start'))),
+      el('h1', {}, 'Logs'), ...((things.get('stacks') ?? []).length ? [...things.get('stacks')].reverse().map(({ id, title }) => el('div', { class: 'row' }, el('a', { href: '/docs#stack=' + encodeURIComponent(id) }, title), el('small', {}, 'the logs of this stack, built on this PC'))) : [el('p', {}, 'The logs are those of the stack you load on the site: load one there and it is listed here.')]),
       el('h1', {}, 'Tokens'), el('table', {}, el('tr', {}, ...['Worker', 'New in', 'Out', 'Total', 'Re-read'].map((t) => el('th', {}, t))), ...by.map(([n, t]) => el('tr', { class: t.role }, ...[n, num(t.fresh), num(t.out), num(t.fresh + t.out), num(t.reread)].map((c) => el('td', {}, c))))));
     const want = wantStart && [...main.querySelectorAll('button[data-seat]')].find((b) => b.dataset.seat === wantStart);
     if (want) { wantStart = null; want.focus(); }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Direct Connection, the half on the user's own machine. It watches the build
-// here (tmux windows, the logs of Claude Code, headless workers, the logs of
-// the build, the git), and serves it here, on localhost: the screens of the
+// Direct Connection, the half on the user's own machine. It watches the workers
+// here (tmux windows, the logs of Claude Code and of other CLIs, headless
+// workers) and serves them here, on localhost: the screens of the
 // workers, the prompts typed to them and the texts of the logs never leave
 // this machine. To the site it sends one small thing, the tick: which lights
 // are on, on which line of the spec, and counts. The site tells it one thing,
@@ -10,10 +10,10 @@
 //
 //   node direct-connection.mjs [config file]
 //
-// It dials out and opens no port but one on localhost. Two things are looked
-// at on a clock, since nothing trips for them: the revision of the stack in
-// Arch, and a log on a Windows drive seen from WSL.
-import { closeSync, createReadStream, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, watch, watchFile, writeFileSync } from "node:fs";
+// It dials out and opens no port but one on localhost. It names no build: a
+// worker is any agent session in a tmux window, and the stack it is of is the
+// one it signs in to. The logs of a stack are built in the docs (docs.mjs).
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { homedir, hostname, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { execFile, execFileSync, spawn } from "node:child_process";
@@ -63,14 +63,14 @@ process.on("disconnect", () => process.exit(0));
 const home = process.env.DIRECT_HOME || join(homedir(), ".config", "direct-connection");
 mkdirSync(home, { recursive: true, mode: 0o700 });
 const configFile = process.argv[2] ?? join(home, "config.json");
-if (!existsSync(configFile)) {
-  console.error(`Write your config first: ${configFile}. config.example.json shows it.`);
-  process.exit(2);
-}
-const config = { seats: [], logs: {}, since: "2000-01-01T00:00:00Z", build: "", ...JSON.parse(readFileSync(configFile, "utf8")) };
+// The config of this PC (owner 12-24: "you have to fix the direct connect download"; design D6): the site and the port,
+// and the PC's own switches (type, restart, limits, clis). With no file it runs on the site it is downloaded from and
+// its usual port, as config.example.json shows them. Nothing in it names a build: a key of an older config (a build, a
+// date, a repository, an Arch sign-in, seats, log files, a start command) is left where it is and is not read.
+const given = existsSync(configFile) ? JSON.parse(readFileSync(configFile, "utf8")) : {};
+const config = { site: given.site ?? "https://exnulla.com", port: given.port ?? 8797, type: given.type !== false, restart: given.restart, limits: given.limits, clis: given.clis };
 const site = config.site.replace(/\/+$/, "");
-const port = config.port ?? 8797;
-const passOf = (path) => readFileSync(path, "utf8").split("\n")[0].replace(/\r$/, "");
+const port = config.port;
 const kept = (name, none) => {
   try {
     return JSON.parse(readFileSync(join(home, name), "utf8"));
@@ -99,8 +99,6 @@ function set(key, value) {
 // ---- the workers
 const seats = new Map();
 const logs = new Map();
-const roleOf = new Map(config.seats.map(({ seat, role }) => [seat, role]));
-const nameIs = new Map(config.seats.flatMap(({ seat, names }) => (names ?? []).map((name) => [name, seat])));
 const nameOf = (path) => path.split("/").at(-1) ?? path;
 const short = (text) => text.length > 110 ? `${text.slice(0, 109)}…` : text;
 // What a tool call is, in a few words.
@@ -147,19 +145,41 @@ const bySession = new Map(); // the session of a log -> the log
 // so a worker cleared or started again is still of its stack, and its tokens are still its own. A newer sign-in replaces it.
 const known = kept("workers.json", {});
 const sessionOf = new Map(Object.entries(known).flatMap(([name, one]) => (one.sessions ?? []).map((session) => [session, name])));
-function signOf(one) {
-    const log = bySession.get(one.session), had = known[one.seat] ?? {};
-    const login = log?.login || log?.handed || "", stack = log?.stack || log?.handedStack || "";
+// It also keeps how the worker runs (its CLI, its command, its folder: read from its own process, never sent), so Start
+// opens it again as it last ran here, with no seat and no command typed in a config.
+function signOf(name, facts, session, how = {}) {
+    const had = known[name] ?? {};
+    const login = facts?.login || facts?.handed || "", stack = facts?.stack || facts?.handedStack || "";
     const now = login ? { login, stack: stack || (had.login === login ? had.stack ?? "" : "") }
         : stack && had.stack && had.stack !== stack ? { login: "", stack }
         : { login: had.login ?? "", stack: stack || had.stack || "" };
     const sessions = had.sessions ?? [];
-    if (now.login !== (had.login ?? "") || now.stack !== (had.stack ?? "") || !sessions.includes(one.session)) {
-        known[one.seat] = { ...now, since: had.since ?? new Date().toISOString(), sessions: sessions.includes(one.session) ? sessions : [...sessions, one.session] };
-        sessionOf.set(one.session, one.seat);
+    const next = { ...now, since: had.since ?? new Date().toISOString(), sessions: session && !sessions.includes(session) ? [...sessions, session] : sessions, cli: how.cli ?? had.cli, run: how.run ?? had.run, folder: how.folder ?? had.folder };
+    if (JSON.stringify(next) !== JSON.stringify(had)) {
+        known[name] = next;
+        if (session) sessionOf.set(session, name);
         keep("workers.json", known);
     }
     return now;
+}
+// How a process runs: its command and its folder. A session of Claude Code to go on with (--resume <id>, --continue) is
+// not kept (BOT WORDS: Start begins a new session, as the start command of a config did).
+function howOf(pid, cli) {
+    try {
+        const argv = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean), run = [];
+        for (let i = 0; i < argv.length; i += 1) {
+            if (cli === "claude" && (argv[i] === "--resume" || argv[i] === "-r")) {
+                if (argv[i + 1] && !argv[i + 1].startsWith("-")) i += 1;
+            } else if (!(cli === "claude" && (argv[i] === "--continue" || argv[i] === "-c"))) run.push(argv[i]);
+        }
+        return { cli, run, folder: readlinkSync(`/proc/${pid}/cwd`) };
+    } catch {
+        return { cli };
+    }
+}
+// The workers this PC knows that do not run now, by name: its own window offers Start for each.
+function putKnown() {
+    set("known", Object.keys(known).filter((name) => !things.has(`worker:${name}`)).sort().map((worker) => ({ worker, login: known[worker].login ?? "", stack: known[worker].stack ?? "", cli: known[worker].cli ?? "claude" })));
 }
 function readEntry(log, line, live) {
     const names = signsIn(line), answer = line.includes('"type":"assistant"');
@@ -335,7 +355,7 @@ function readLog(path) {
     }
 }
 function putSeat(one) {
-    const { login, stack } = signOf(one);
+    const { login, stack } = signOf(one.seat, bySession.get(one.session), one.session, one.how);
     set(`worker:${one.seat}`, {
         worker: one.seat,
         role: one.role,
@@ -360,29 +380,30 @@ function putSeat(one) {
 function putTokens() {
     const by = {};
     for (const [path, log] of logs) {
-        const name = log.seat || liveOf(path)?.seat || (nameIs.get(log.name) ?? log.name);
-        const { sum } = log;
         // Every worker is counted, by its name (owner 12-24: "the whole ... Keel app is for the active build"): a log
-        // that was a worker's is that worker's; a seat of the older config keeps its role; another log is no worker's.
-        const role = roleOf.get(name) ?? "";
-        if (!role && !(log.seat || liveOf(path)))
+        // that was a worker's (read while it ran, or of a session this PC kept for it) is that worker's; another is no worker's.
+        const name = log.seat || liveOf(path)?.seat || "";
+        const { sum } = log;
+        if (!name)
             continue;
-        const own = (by[name] ??= { role, cli: "claude", fresh: 0, reread: 0, out: 0, today: 0, login: known[name]?.login ?? "", stack: known[name]?.stack ?? "" });
+        const own = (by[name] ??= { role: "", cli: "claude", fresh: 0, reread: 0, out: 0, today: 0, login: known[name]?.login ?? "", stack: known[name]?.stack ?? "" });
         own.fresh += sum.fresh;
         own.reread += sum.reread;
         own.out += sum.out;
         own.today += log.days.get(dayOf(Date.now())) ?? 0;
     }
     const midnight = new Date().setHours(0, 0, 0, 0);
-    for (const { seat, role, cli } of otherSeats) {
-        if (!clis[cli]?.read) {
-            if (others.has(seat)) by[seat] = { role, cli, fresh: null, reread: null, out: null, today: null };
+    for (const seat of new Set([...Object.keys(owned), ...others.keys()])) {
+        const cli = others.get(seat)?.cli ?? known[seat]?.cli ?? "", sign = { login: known[seat]?.login ?? "", stack: known[seat]?.stack ?? "" };
+        if (!clis[cli]) continue;
+        if (!clis[cli].read) {
+            if (others.has(seat)) by[seat] = { role: "", cli, fresh: null, reread: null, out: null, today: null, ...sign };
             continue;
         }
         const events = (owned[seat] ?? []).flatMap((path) => [...(otherLogs.get(path)?.events.values() ?? [])]);
         if (events.length === 0 && !others.has(seat)) continue;
         const sum = (key) => events.reduce((n, one) => n + one[key], 0);
-        by[seat] = { role, cli, fresh: sum("fresh"), reread: sum("reread"), out: sum("out"), today: sumOf(events, midnight).today };
+        by[seat] = { role: "", cli, fresh: sum("fresh"), reread: sum("reread"), out: sum("out"), today: sumOf(events, midnight).today, ...sign };
     }
     for (const [name, { state }] of headless) {
         by[name] = {
@@ -394,7 +415,7 @@ function putTokens() {
             out: Number(state.out),
         };
     }
-    set("tokens", { since: config.since, by });
+    set("tokens", { by });
 }
 let tokensDue = false;
 function tokensSoon() {
@@ -408,8 +429,7 @@ function tokensSoon() {
 }
 // The workers that live: the status files Claude Code keeps, one for each process, where the process is that of a tmux
 // window. Every one is a worker (owner 12-24: "an agentic app to build any arch stack that it's served"): no list of
-// seats is asked for. A seat the config of before names keeps the role it gives it; another has none here, and gets
-// its level from its login on the stack.
+// seats is asked for. A worker has no role here: its level is its login's on the stack.
 const logPathOf = (session) => {
     try {
         for (const folder of readdirSync(transcripts)) if (existsSync(join(transcripts, folder, `${session}.jsonl`))) return join(transcripts, folder, `${session}.jsonl`);
@@ -443,7 +463,7 @@ async function readSessions() {
             const seat = panes.get(one.pid) ?? panes.get(Number(fields[1])) ?? "";
             if (!seat)
                 continue;
-            const role = roleOf.get(seat) ?? "";
+            const role = "";
             found.add(seat);
             let seen = seats.get(seat);
             if (!seen || seen.session !== one.sessionId) {
@@ -463,6 +483,7 @@ async function readSessions() {
                     stopped: null,
                     answered: 0,
                     pid: one.pid,
+                    how: howOf(one.pid, "claude"),
                 };
                 seats.set(seat, seen);
                 // Its log is read again from the start, now as the log of a live seat. Over a copy of the keys: a log
@@ -492,6 +513,7 @@ async function readSessions() {
         seats.delete(seat);
         set(`worker:${seat}`, null);
     }
+    putKnown();
 }
 const headless = new Map();
 const sockets = join(process.env.XDG_RUNTIME_DIR || tmpdir(), "keel-wire");
@@ -540,13 +562,14 @@ function readSockets() {
         });
     }
 }
-// ---- the workers of other CLIs than Claude Code (owner 12-23: "for any users llm"). A seat of the config names its
-// CLI; its worker is the process of that CLI in the seat's tmux window, looked for on a clock. Its light comes from its
+// ---- the workers of other CLIs than Claude Code (owner 12-23: "for any users llm"). No seat of a config names one
+// (owner 12-24: "an agentic app to build any arch stack that it's served"): the process of a known CLI in a tmux window
+// is a worker, named by the window's session, looked for on a clock. Its login is the one its own log shows a sign-in
+// with. Its light comes from its
 // own log when the CLI writes one that says so (Codex: a turn begun, a turn done), else from its screen: it moved in the
 // last few seconds, working. Its tokens come from its own log: the newest log of that CLI begun in the folder the
 // process runs in. A log read while the seat runs is the seat's for good (kept in others.json, for "in all").
 const clis = clisOf(config);
-const otherSeats = config.seats.filter(({ cli }) => cli && cli !== "claude");
 const others = new Map(); // a seat -> { pid, cwd, log, busy, model, last }
 const otherLogs = new Map(); // a path -> { at, rest, mtime, events: key -> { at, fresh, reread, out } }
 const owned = kept("others.json", {});
@@ -568,16 +591,16 @@ function processes() {
     return table;
 }
 // The process of a CLI in a window: the window's own process, or one under it.
-function cliIn(top, cli, table) {
+function cliIn(top, table) {
     const under = new Map();
     for (const [pid, { ppid }] of table) under.set(ppid, [...(under.get(ppid) ?? []), pid]);
     const queue = [top];
     for (let i = 0; i < queue.length && i < 200; i += 1) {
-        const own = table.get(queue[i]);
-        if (own && cliOfProcess(own.comm, own.argv, clis) === cli) return queue[i];
+        const own = table.get(queue[i]), cli = own ? cliOfProcess(own.comm, own.argv, clis) : null;
+        if (cli && cli !== "claude") return [queue[i], cli];
         queue.push(...(under.get(queue[i]) ?? []));
     }
-    return 0;
+    return [0, ""];
 }
 const filesUnder = (folder, end, depth = 5) => {
     const found = [];
@@ -629,12 +652,21 @@ function feedLog(cli, path, live) {
             if (Number.isFinite(fact.at) && fact.at > (live.last ?? 0)) live.last = fact.at;
         }
     };
+    // The login and the stack of a sign-in to Arch its log holds (a call of Arch's reader), the names only.
+    const signIn = (text) => {
+        if (!live || !signsIn(text)) return;
+        live.handed = loginIn(text) || live.handed;
+        live.handedStack = stackIn(text) || live.handedStack;
+    };
     try {
         if (!clis[cli].whole) {
             const text = readFileSync(path).subarray(log.at).toString("utf8");
             const end = text.lastIndexOf("\n") + 1;
             log.at += Buffer.byteLength(text.slice(0, end));
-            for (const line of text.slice(0, end).split("\n")) if (line) take(readLine(cli, line));
+            for (const line of text.slice(0, end).split("\n")) {
+                if (line) take(readLine(cli, line));
+                signIn(line);
+            }
             return;
         }
         // A file read whole when it changed; for opencode a session folder, a file a message.
@@ -642,7 +674,9 @@ function feedLog(cli, path, live) {
             const at = statSync(file).mtimeMs;
             if (log.mtime.get(file) === at) continue;
             log.mtime.set(file, at);
-            take(readWhole(cli, readFileSync(file, "utf8")));
+            const whole = readFileSync(file, "utf8");
+            take(readWhole(cli, whole));
+            signIn(whole);
         }
     } catch {
         // a log moved or half written: read again on the next round
@@ -650,7 +684,7 @@ function feedLog(cli, path, live) {
 }
 let readingOthers = false;
 async function readOthers() {
-    if (readingOthers || otherSeats.length === 0) return;
+    if (readingOthers) return;
     readingOthers = true;
     try {
         const panes = new Map();
@@ -662,21 +696,16 @@ async function readOthers() {
         } catch {
             // no tmux runs: no seat lives
         }
-        const table = processes();
-        for (const { seat, role, cli } of otherSeats) {
-            const pane = panes.get(seat);
-            const pid = pane ? cliIn(pane.pid, cli, table) : 0;
-            if (!pid) {
-                if (others.delete(seat)) set(`worker:${seat}`, null);
-                continue;
-            }
+        const table = processes(), found = new Set();
+        for (const [seat, pane] of panes) {
+            if (seats.has(seat)) continue; // a session of Claude Code
+            const [pid, cli] = cliIn(pane.pid, table);
+            if (!pid) continue;
+            found.add(seat);
             let live = others.get(seat);
             if (!live || live.pid !== pid) {
-                let cwd = "";
-                try {
-                    cwd = readlinkSync(`/proc/${pid}/cwd`);
-                } catch {}
-                live = { pid, cwd, log: null, busy: null, model: "", last: 0, stopped: null, answered: 0 };
+                const how = howOf(pid, cli);
+                live = { pid, cli, cwd: how.folder ?? "", how, log: null, busy: null, model: "", last: 0, stopped: null, answered: 0 };
                 others.set(seat, live);
             }
             if (clis[cli]?.read) {
@@ -689,9 +718,12 @@ async function readOthers() {
             }
             const moving = Date.now() - pane.moved < SCREEN_MOVES;
             const busy = live.busy ?? moving;
-            set(`worker:${seat}`, { worker: seat, role, kind: "tmux", status: busy ? "busy" : "idle", model: live.model, act: "", task: "", id: "", steps: 0, window: 0, since: "", cli, last: Math.max(live.last ?? 0, pane.moved), stopped: live.stopped, answered: live.answered, pid });
+            const { login, stack } = signOf(seat, live, "", live.how);
+            set(`worker:${seat}`, { worker: seat, role: "", login, stack, kind: "tmux", status: busy ? "busy" : "idle", model: live.model, act: "", task: "", id: "", steps: 0, window: 0, since: "", cli, last: Math.max(live.last ?? 0, pane.moved), stopped: live.stopped, answered: live.answered, pid });
         }
+        for (const seat of [...others.keys()]) if (!found.has(seat) && others.delete(seat)) set(`worker:${seat}`, null);
         putTokens();
+        putKnown();
     } finally {
         readingOthers = false;
     }
@@ -826,187 +858,6 @@ async function type(worker, text, key, ask) {
     await tmux("send-keys", "-t", to, "Enter");
     return { ok: true };
 }
-// ---- the build
-// Whether a file is on a Windows drive, whose changes trip nothing in WSL.
-const windows = (path) => path.startsWith("/mnt/");
-const waits = new Map();
-function onChange(path, run) {
-    const soon = () => {
-        clearTimeout(waits.get(path));
-        waits.set(path, setTimeout(run, 150));
-    };
-    if (windows(path))
-        watchFile(path, { interval: 5000 }, soon);
-    else {
-        // The folder is watched: a file that is written anew keeps its name only.
-        watch(dirname(path), (_event, name) => {
-            if (name === basename(path))
-                soon();
-        });
-    }
-    run();
-}
-const seen = kept("seen.json", {});
-function saw(key, n) {
-  seen[key] = n;
-  keep("seen.json", seen);
-}
-function readSignal(key, log) {
-    const entries = [];
-    if (log.path && existsSync(log.path)) {
-        const all = readFileSync(log.path, "utf8").split("\n");
-        const entry = log.entry ? new RegExp(log.entry) : null;
-        const only = log.only ? new RegExp(log.only, "i") : null;
-        const not = log.not ? new RegExp(log.not, "i") : null;
-        let last = null;
-        for (const line of all) {
-            if (log.json) {
-                try {
-                    const one = JSON.parse(line);
-                    entries.push({
-                        text: log.json
-                            .map((name) => String(one[name] ?? ""))
-                            .filter((part) => part !== "")
-                            .join(" · "),
-                        at: typeof one.time === "string" ? one.time : undefined,
-                    });
-                }
-                catch {
-                    // an empty line
-                }
-                continue;
-            }
-            const fits = entry?.exec(line);
-            if (fits) {
-                last = null;
-                if ((only && !only.test(line)) || not?.test(line))
-                    continue;
-                last = { text: fits[1] ?? line };
-                entries.push(last);
-            }
-            else if (/^#/.test(line))
-                last = null;
-            else if (last && (last.more ?? "").length < 700) {
-                last.more = `${last.more ?? ""}${line}\n`.trimStart();
-            }
-        }
-    }
-    if (seen[key] === undefined && key !== "requests") saw(key, entries.length);
-    set(`signal:${key}`, {
-        label: log.label,
-        n: entries.length,
-        fresh: Math.max(0, entries.length - (seen[key] ?? 0)),
-        from: log.path ? nameOf(log.path) : "",
-        entries: entries.slice(-40),
-    });
-}
-const git = (...args) => {
-    try {
-        return execFileSync("git", ["-C", config.repo, ...args], {
-            encoding: "utf8",
-            maxBuffer: 1 << 26,
-            stdio: ["ignore", "pipe", "ignore"],
-        });
-    }
-    catch {
-        return "";
-    }
-};
-function readGit() {
-    const remote = git("remote", "get-url", "origin").trim();
-    // github.com, or an ssh host alias of it (git@github.com-<alias>:Owner/Repo.git, from ~/.ssh/config)
-    const web = /github\.com(?:-[\w.-]+)?[:/](.+?)(\.git)?\/?$/.exec(remote);
-    set("git", {
-        repo: basename(config.repo),
-        web: web ? `https://github.com/${web[1]}` : "",
-        branch: git("rev-parse", "--abbrev-ref", "HEAD").trim(),
-        ahead: Number(git("rev-list", "--count", "@{u}..HEAD").trim() || 0),
-        newest: git("log", "-1", "--format=%s").trim(),
-    });
-}
-let revision = 0;
-let archIn = null;
-async function archPost(verb, body) {
-    const { url } = config.arch;
-    const answer = await fetch(new URL(`/api/${verb}`, url), {
-        method: "POST",
-        headers: {
-            "content-type": "application/json",
-            "x-arch": "1",
-            ...(archIn ? { authorization: `Bearer ${archIn.token}` } : {}),
-        },
-        body: JSON.stringify(body),
-    });
-    if (answer.status === 401)
-        archIn = null;
-    if (answer.status !== 200)
-        throw new Error(`Arch answered ${answer.status}.`);
-    return (await answer.json());
-}
-async function readArch() {
-    try {
-        const { stack, user, passFile } = config.arch;
-        if (archIn === null) {
-            const signed = await archPost("login", {
-                name: user,
-                password: passOf(passFile),
-                cli: true,
-            });
-            const own = signed.stacks.find(({ title }) => title === stack);
-            if (!own)
-                throw new Error(`No stack ${stack}.`);
-            archIn = { token: String(signed.token), id: own.id };
-        }
-        const at = await archPost("revision", { stack: archIn.id });
-        if (at.rev === revision)
-            return;
-        const state = await archPost("state", { stack: archIn.id });
-        const all = state.rows.filter(({ id }) => /^E\d/.test(id));
-        revision = Number(state.rev);
-        // Only counts are kept: the verdicts stay in Arch. Section 0 is rules, and
-        // nothing of it is judged.
-        const parts = new Map();
-        let last = "", judged = 0;
-        for (const { id, verdict } of all) {
-            if (verdict) {
-                judged += 1;
-                if ((verdict.stamp ?? "") > last) last = verdict.stamp;
-            }
-            const name = id.slice(1).split(".")[0];
-            if (name === "0") continue;
-            const part = parts.get(name) ?? [0, 0];
-            part[1] += 1;
-            if (verdict?.v === "pass" && !verdict.stale) part[0] += 1;
-            parts.set(name, part);
-        }
-        set("stack", {
-            name: stack,
-            revision,
-            sections: [...parts].map(([name, [pass, of]]) => [name, pass, of]),
-            verdicts: [judged, last],
-        });
-        // Owner, 12-23: "a log of the verdicts like everything else". Read here, shown in the window of this PC like
-        // the other logs, each with the way to its stack in Arch; the tick carries the count only.
-        const judgedRows = all.filter(({ verdict }) => verdict).sort((a, b) => String(a.verdict.stamp ?? "").localeCompare(String(b.verdict.stamp ?? "")));
-        const entries = judgedRows.map(({ id, verdict: v }) => ({
-            text: `${id} · ${v.v}${v.of !== undefined ? ` ${v.met}/${v.of}` : ""}${v.stale ? " · stale" : ""}${v.disputed ? " · disputed" : ""}`,
-            at: /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(v.stamp ?? "") ? `${v.stamp.replace(" ", "T")}Z` : undefined,
-            more: [`by ${v.by ?? "?"} on r${v.rev ?? "?"}`, v.word ? `${v.word} taken on the builder's word` : "", v.marked?.why ? `marked stale by ${v.marked.by}: ${v.marked.why}` : ""].filter(Boolean).join(" · "),
-            link: `${String(config.arch.url).replace(/\/+$/, "")}/arch/#stack=${encodeURIComponent(archIn.id)}`,
-        }));
-        if (seen.verdicts === undefined) saw("verdicts", entries.length);
-        set("signal:verdicts", {
-            label: "Verdicts",
-            n: entries.length,
-            fresh: Math.max(0, entries.length - (seen.verdicts ?? 0)),
-            from: `Arch · ${stack}`,
-            entries: entries.slice(-200),
-        });
-    }
-    catch {
-        // Arch did not answer: the last that was read stays, with its time.
-    }
-}
 // ---- renewing. A page of the account was loaded, and the site hands out another version than runs here. Run from
 // the package, the half takes the package of the site, checked against that version; run from git, it is never written
 // over and starts again on its own files. It starts again only when its files are not the code that runs.
@@ -1057,21 +908,14 @@ const isStopped = (one) => !!one.stopped && !isOn(one) && !isAsking(one);
 const of = (prefix) => [...things].filter(([name]) => name.startsWith(prefix)).map(([, value]) => value);
 function tick() {
   const workers = of("worker:").sort((a, b) => a.worker.localeCompare(b.worker));
-  const stack = things.get("stack"), repo = things.get("git"), counted = things.get("tokens")?.by ?? {};
-  // "Working on", still of the one build of the config (per stack: step 2 of the design): its seats, in its own order.
-  const at = config.seats.map(({ seat }) => workers.find((one) => one.worker === seat && isOn(one) && one.id)).find(Boolean);
-  const tokens = {};
-  let reread = 0;
-  for (const one of Object.values(counted).filter(({ fresh }) => fresh !== null)) {
-    tokens[one.role || "worker"] = (tokens[one.role || "worker"] ?? 0) + one.fresh + one.out;
-    reread += one.reread;
-  }
+  const counted = things.get("tokens")?.by ?? {};
+  // Nothing here names a build (owner 12-24 23:00: "the whole ... Keel app is for the active build"): no build, no date,
+  // no repository, no log file and no stack of the PC's own. The pages file all of it under the loaded stack.
   return {
-    build: config.build,
     version: running,
     port,
     workers: workers.map((one) => ({
-      worker: one.worker, role: one.role, kind: one.kind, id: one.id, step: one.steps, window: one.window,
+      worker: one.worker, role: one.role ?? "", kind: one.kind, id: one.id, step: one.steps, window: one.window,
       // The Arch login it signs in with, the name only: the page files the worker under the stack of that login.
       login: one.login ?? "",
       // The stack that sign-in names, the name only: a login of two stacks shows its worker on the one it signed in to.
@@ -1083,19 +927,13 @@ function tick() {
       // Why it stopped, in a word ("limit", "lost the line", "error"; never the text), and when the PC starts it again.
       ...(isStopped(one) ? { why: one.stopped.why, again: againOf(one) } : {}),
     })),
-    working: at ? [at.id, at.worker] : null,
     // The token watch: every session of the last 5 hours on this PC, numbers and names only.
     watch: things.get("watch") ?? null,
-    tokens, reread,
-    // The tokens of each worker (new input and output), in all and today: [role, CLI, in all, today]. null: not logged.
-    since: config.since,
+    // The tokens of each worker (new input and output), in all and today: [role, CLI, in all, today, login, stack]. null: not logged.
     spent: Object.fromEntries(Object.entries(counted).map(([name, one]) => [name, [one.role, one.cli ?? "claude", one.fresh === null ? null : one.fresh + one.out, one.today ?? null, one.login ?? "", one.stack ?? ""]])),
     // The loaded stacks' own logs (owner 12-24: "diff , contra, drift are my logs that are normally part of my builds"):
     // the id of a stack -> a log -> [how many entries, the time of the newest]. Numbers, ids and times only.
     logs: things.get("logs") ?? {},
-    signals: Object.fromEntries([...things].filter(([name]) => name.startsWith("signal:")).map(([name, { n, fresh }]) => [name.slice(7), [n, fresh]])),
-    stack: stack ?? null,
-    git: repo ? { web: repo.web, branch: repo.branch, ahead: repo.ahead } : null,
   };
 }
 // ---- a worker started again after a limit or a lost line (OWNER WORDS, his list 12-23: "auto restart/ manual
@@ -1115,8 +953,8 @@ function againOf(one) {
 const isClaude = (own) => !own.cli || own.cli === "claude";
 async function restartSoon() {
   for (const one of of("worker:")) {
-    const own = config.seats.find(({ seat }) => seat === one.worker), again = againOf(one), tried = restarts.get(one.worker);
-    if (!own || again === null || Date.now() < Math.max(again, tried?.next ?? 0) || tried?.at === one.stopped.at) continue;
+    const own = one, again = againOf(one), tried = restarts.get(one.worker);
+    if (again === null || Date.now() < Math.max(again, tried?.next ?? 0) || tried?.at === one.stopped.at) continue;
     const n = tried && !(one.answered > tried.last) ? tried.n : 0;
     restarts.set(one.worker, { n: n + 1, at: one.stopped.at, last: Date.now(), next: 0 });
     try {
@@ -1210,12 +1048,13 @@ function keepHandler(name, text) {
   renameSync(`${file}.next`, file);
   return file;
 }
-function seatOf(worker, living = true) {
+// A worker living in a window of this PC, or one this PC knows that does not run now.
+function seatOf(worker) {
   if (!config.type) throw new Error("Prompts are turned off in the config of Direct Connection on this PC.");
-  // A seat of the config, or any worker living in a window of this PC.
-  const own = config.seats.find(({ seat }) => seat === String(worker)) ?? (living && seats.has(String(worker)) ? { seat: String(worker), role: "" } : null);
-  if (!own) throw new Error(`${worker} is not a seat of this build.`);
-  return own;
+  const name = String(worker);
+  if (inWindow(name)) return { seat: name, cli: things.get(`worker:${name}`)?.cli ?? "claude" };
+  if (Object.hasOwn(known, name)) return { seat: name, cli: known[name].cli ?? "claude" };
+  throw new Error(`No living worker named ${name}.`);
 }
 const posts = {
   type: async ({ worker, text, key: one }) => {
@@ -1229,16 +1068,8 @@ const posts = {
     const out = await tmux("capture-pane", "-p", "-e", "-S", "-1500", "-E", "-1", "-t", `=${worker}:`);
     return { lines: out.replace(/\n+$/, "").split("\n") };
   },
-  seen: ({ signal }) => {
-    const own = things.get(`signal:${signal}`);
-    if (own) {
-      saw(signal, own.n);
-      set(`signal:${signal}`, { ...own, fresh: 0 });
-    }
-    return {};
-  },
   // Clearing a seat and starting one type at the machine: the switch of the
-  // prompts holds them too, and only a seat of this build is reached.
+  // prompts holds them too, and only a worker of this PC is reached.
   // A handler handed as text (by the Helm, read from Arch in the user's browser) is kept in a file here, for the user
   // alone, and that file is handed with the same one line.
   clear: async ({ worker, handler, name, text }) => {
@@ -1262,12 +1093,17 @@ const posts = {
     await readOthers();
     return done;
   },
-  // A seat of another CLI starts with its own command: the seat's, else its CLI's ("{model}" is the seat's model).
+  // Start opens a worker this PC knows again as it last ran here: the same command in the same folder, both kept on
+  // the PC when it ran (owner 12-24: no list of seats, no command of one build typed in a config). One known by name
+  // only starts as its CLI does: Claude Code under its name, another CLI by its own start command.
   start: async ({ worker }) => {
-    // Start is still for a seat of the config, which says how it starts (for any stack: step 3 of the design).
-    const { model, effort, cli, start: command } = seatOf(worker, false);
-    if (!cli || cli === "claude") return start(String(worker), { command: config.start, model, effort });
-    return start(String(worker), { command: command ?? clis[cli]?.start ?? [clis[cli]?.run?.[0] ?? cli], model, claude: false });
+    if (!config.type) throw new Error("Prompts are turned off in the config of Direct Connection on this PC.");
+    const name = String(worker), own = Object.hasOwn(known, name) ? known[name] : null;
+    if (!own) throw new Error(`${name} has not run on this PC. Start it once in a tmux session of that name; after that Start opens it again as it ran.`);
+    const cli = own.cli ?? "claude", cwd = own.folder && existsSync(own.folder) ? own.folder : homedir();
+    if (own.run?.length) return start(name, { command: own.run, cwd, claude: false });
+    if (cli === "claude") return start(name, { cwd });
+    return start(name, { command: clis[cli]?.start ?? [clis[cli]?.run?.[0] ?? cli], cwd, claude: false });
   },
   // <docs> The one-click docs (e2) are the LOADED stack's (owner 12-25 11:07: "the same with docs ... all the docs,
   // workers, handlers displayed and served should be for that build stack"). BOT WORDS: the docs window asks with the
@@ -1354,6 +1190,8 @@ function toldStacks(list) {
     loadedStacks.set(one.id, { stack: { id: one.id, title: one.title }, code: { repo, root: "" } });
   }
   for (const id of [...loadedStacks.keys()].slice(0, -12)) loadedStacks.delete(id);
+  // The window of this PC lists them, each with the way to its docs.
+  set("stacks", [...loadedStacks.values()].map(({ stack }) => stack));
   if (JSON.stringify([...loadedStacks]) !== before || !things.has("logs")) countLogs();
 }
 function countLogs() {
@@ -1415,18 +1253,9 @@ const server = createServer(async (req, res) => {
 // ---- the start
 async function main() {
     // The site of this PC: the one origin a window here takes a handed handler from.
-    set("build", { name: config.build, since: config.since, type: config.type, site });
+    set("pc", { type: config.type, site });
     watchStep();
     setInterval(watchStep, 5000);
-    set("seats", config.seats.map(({ seat, role }) => ({ seat, role })));
-    for (const [key, log] of Object.entries(config.logs)) {
-        if (log.path && existsSync(dirname(log.path))) {
-            onChange(log.path, () => readSignal(key, log));
-        }
-        else
-            readSignal(key, log);
-    }
-    if (config.repo) onChange(join(config.repo, ".git", "logs", "HEAD"), readGit);
     mkdirSync(sessions, { recursive: true });
     await readSessions();
     let soon;
@@ -1435,21 +1264,19 @@ async function main() {
         soon = setTimeout(() => void readSessions(), 60);
     });
     readSockets();
-    // The logs a seat of another CLI owned before, for its tokens in all; then its worker, on a clock.
-    for (const { seat, cli } of otherSeats) for (const path of owned[seat] ?? []) if (clis[cli]?.read) feedLog(cli, path, null);
+    // The logs a worker of another CLI owned before, for its tokens in all; then every window is looked at for the
+    // process of a CLI, each 5 seconds, and each second while one runs (its light is its screen).
+    for (const [seat, paths] of Object.entries(owned)) for (const path of paths) if (clis[known[seat]?.cli]?.read) feedLog(known[seat].cli, path, null);
     void readOthers();
-    if (otherSeats.length) setInterval(() => void readOthers(), 1000);
+    let rounds = 0;
+    setInterval(() => (others.size > 0 || (rounds += 1) % 5 === 0) && void readOthers(), 1000);
     watch(sockets, () => setTimeout(readSockets, 100));
-    if (config.arch) {
-        void readArch();
-        setInterval(() => void readArch(), 30_000);
-    }
     server.listen(port, "127.0.0.1", () => {
         console.log(`Direct Connection is on: http://localhost:${port}/`);
         console.log(key ? `Connected to ${key.account} on ${site}.` : `Not connected yet: sign in on ${site}/keel/ and press Connect this PC.`);
     });
     tickSoon();
-    // The logs of the build so far, for the tokens of each worker, a file at a
+    // The logs of the workers so far, for the tokens of each worker, a file at a
     // time so that the rest goes on; and then each as it grows. Every folder is
     // watched, also one with no log yet, and one Claude Code makes later (at the
     // first prompt of a seat begun in a new folder).
@@ -1488,9 +1315,9 @@ async function readFolder(at) {
         folders.delete(at); // gone meanwhile
         return;
     }
-    const since = Date.parse(config.since);
-    for (const name of readdirSync(at).filter((name) => name.endsWith(".jsonl") && (statSync(join(at, name), { throwIfNoEntry: false })?.mtimeMs ?? 0) >= since)) {
-        if (!liveOf(join(at, name)) && !(await named(join(at, name))))
+    // A log is read when its session runs in a window now, or is one this PC kept for a worker (workers.json).
+    for (const name of readdirSync(at).filter((name) => name.endsWith(".jsonl"))) {
+        if (!liveOf(join(at, name)) && !sessionOf.has(basename(name, ".jsonl")))
             continue;
         readLog(join(at, name));
         const live = liveOf(join(at, name));
@@ -1499,21 +1326,5 @@ async function readFolder(at) {
         tokensSoon();
         await new Promise((done) => setImmediate(done));
     }
-}
-// Whether a log is of a seat of the build, by the name near its start.
-async function named(path) {
-    const lines = createInterface({ input: createReadStream(path) });
-    let n = 0;
-    let found = false;
-    for await (const line of lines) {
-        const title = /"type":"custom-title","customTitle":"([^"]+)"/.exec(line);
-        if (title && (roleOf.has(title[1]) || nameIs.has(title[1])))
-            found = true;
-        n += 1;
-        if (title || n > 200)
-            break;
-    }
-    lines.close();
-    return found;
 }
 void main();

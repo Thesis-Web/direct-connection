@@ -74,7 +74,7 @@ was renewed after the page loaded, the header says "Site updated · refresh your
 browser". The header also says "Your PC is updating…" while the PC renews.
 
     npm test                         # the tests, as the CI runs them
-    node pc/direct-connection.mjs    # on the PC; config in ~/.config/direct-connection/config.json
+    node pc/direct-connection.mjs    # on the PC; it needs no config (see below)
     node dev.mjs                     # one door on localhost that does what nginx does on the site
 
 To start the PC half with the PC (Linux, or WSL with systemd on):
@@ -91,26 +91,36 @@ build runs: turn systemd on (`[boot]` `systemd=true` in `/etc/wsl.conf`, then
 opens a WSL window. A Mac is not served yet: the PC half reads `/proc` to know
 which tmux window a Claude runs in, and a Mac has none.
 
-The seats of a build are Claude Code in tmux sessions of their names.
+The PC half names no build. Its config (`~/.config/direct-connection/config.json`,
+`pc/config.example.json`) is the site and the port, and with no file it runs
+on those two; the PC's own switches may stand beside them (`"type": false`
+turns the prompts off, `"restart": "auto"`, `"limits": false`, `"clis"`). A key
+of an older config (build, since, repo, arch, seats, logs, start) is left where
+it is and is not read. A worker is any agent session in a tmux window, named by
+its tmux session; the stack it is of is the one it signs in to in Arch. The PC
+keeps in `workers.json` of its own folder how each worker ran (its command, its
+folder, its last login and stack: never sent), so Start opens it again as it
+last ran, without `--resume`.
+
 `pc/seat.mjs` starts one, clears one and hands it a handler file (refused while
 it is busy, has a question open, holds words not sent, or is not a Claude
 terminal), reads a screen and answers a question; the worker's window has
 "Clear and hand over" (Alt Shift C) and the list of workers a Start button.
 From a shell, with no bash needed:
 
-    node pc/seat.mjs start "builder"                    # command, model, effort: "start" and "seats" in the config
+    node pc/seat.mjs start "builder"                    # as it last ran on this PC; else Claude Code under that name
     node pc/seat.mjs clear "builder" ~/HANDLER.md       # /clear, then: Read the file … whole and do what it says.
     node pc/seat.mjs screen --all | screen "builder" [lines] | answer "builder" --choose 1
 
 A headless worker is started through `pc/run.mjs` so that its window can be
 opened and a prompt put to it while it runs (see the head of that file).
 
-Any LLM's CLI, not Claude Code only: a seat in the config names its CLI,
-`{ "seat": "cx", "role": "builder", "cli": "codex" }`. Known by name
+Any LLM's CLI, not Claude Code only: the process of a known CLI in a tmux
+window is a worker, with no seat typed anywhere. Known by name
 (`pc/clis.mjs`): claude, codex, gemini, qwen, opencode, cursor, grok, kimi,
 ollama, aider; `"clis"` in the config adds one or changes one (`run`, the
 names its command goes by; `start`, its command; `clear`, its words to start
-afresh). Its worker is that CLI's process in the seat's tmux window; its light
+afresh). Its login is the one its own log shows a sign-in to Arch with; its light
 is its own log when the CLI writes one that says so, else its screen; its
 tokens are read from its own log (Codex, Gemini CLI, Qwen Code, opencode),
 counted per worker for today and in all. A CLI that logs none shows "not
