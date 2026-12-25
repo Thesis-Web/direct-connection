@@ -411,6 +411,7 @@ async function readArch() {
     archStack = keelStack ? stacks.find((s) => s.id === keelStack.arch) ?? null
       : stacks.find((s) => s.id === want) ?? stacks.find((s) => s.title === (tick?.build ?? 'Keel')) ?? null;
     keelStack ??= (archStack && keelStacks.find((k) => k.arch === archStack.id)) || null;
+    void readGit();
     const got = archStack ? await send('/api/handlers', { stack: archStack.id }) : {};
     handlers = got.list ?? null;
     canEdit = !!got.can;
@@ -435,10 +436,25 @@ function openSignal(key) {
   }
   openHere('/log/' + key, 'keel-log');
 }
+// The git of the open project is the one Arch has connected to its stack, at the branch Arch shows first (owner 12-24:
+// "it should be the same git tree arch has active"); the PC's own repository only on the project the PC runs.
+let projGit = null, gitFor = null;
+const secure = (u) => { try { return new URL(u).protocol === 'https:'; } catch { return false; } };
+async function readGit() {
+  const id = archStack?.id ?? '';
+  if (id === gitFor) return;
+  gitFor = id;
+  projGit = null;
+  const got = id ? await send('/api/code', { stack: id }).catch(() => null) : null;
+  if (gitFor !== id) return;
+  const url = got?.web?.url ?? '';
+  projGit = secure(url) ? url + (got.web.kind === 'github' && got.branch ? '/tree/' + got.branch.split('/').map(encodeURIComponent).join('/') : '') : '';
+}
 function openGit() {
-  const web = tick?.git?.web;
-  if (web?.startsWith('https://github.com/')) window.open(web, '_blank', 'noopener');
-  else toast('No git host is known for this build yet.');
+  const web = (archStack && projGit) || (ours() ? tick?.git?.web : '');
+  if (secure(web)) return void window.open(web, '_blank', 'noopener');
+  toast(!archStack ? 'No git host is known for this build yet.' : projGit === null ? 'Reading the git of this project: press again.' : 'No git is connected to this project in Arch yet.');
+  if (projGit === '') { gitFor = null; void readGit(); }
 }
 
 // ---- the drawing
