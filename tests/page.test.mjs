@@ -260,7 +260,10 @@ test("the page names no build, no seat and no level of its own: no fixed list fi
 test("the workers of the open stack are the ones whose login is a login of that stack in Arch, read with the visitor's own sign-in", () => {
   assert.match(fn("readLogins"), /send\('\/api\/users', \{ stack: id \}\)/);
   // MENDED 12-25 12:22 CST: this pinned `counted()`, the tie of a stack to the build an older config of the PC names; that tie is gone (hand-off item 7, tested at the end of this file).
-  assert.match(script, /const sorted = \(\) => filed\(on \? tick\?\.workers : \[\], logins, false, archStack\);/); // 12-25: the open stack is handed too
+  // 12-25: the open stack is handed too. Mended 12-25 12:55: the line also files the stack's workers that do not run now
+  // (tests/filed.test.mjs), so the exact end of the line is no longer pinned; the rule (the PC's workers, filed by the
+  // open stack's logins, none counted by an older config) is.
+  assert.match(script, /const sorted = \(\) => [^\n]*filed\(on \? tick\?\.workers : \[\], logins, false, archStack\)/);
   assert.match(script, /const workers = \(\) => sorted\(\)\.own;/);
   const drawn = fn("draw"), bar = drawn.slice(drawn.indexOf("$('#agents')"), drawn.indexOf("drawPanes()"));
   assert.match(bar, /own\.length/);
@@ -545,7 +548,8 @@ test("Logins and levels shows the open stack's own sign-ins: its logins in Arch,
   const box = bodyOf("loginsBox");
   assert.match(bodyOf("readLogins"), /users = Array\.isArray\(got\) \? got : null/);
   assert.match(box, /users\.map\(/);
-  assert.match(box, /workers\(\)\.find\(\(w\) => w\.login === u\.name\)/);
+  // Mended 12-25 12:55: "signed in with it now" is a worker that RUNS; one of the stack that does not run is not signed in.
+  assert.match(box, /workers\(\)\.find\(\(w\) => w\.login === u\.name(?: && w\.state !== 'off')?\)/);
   assert.ok(box.includes("' · signed in: '"));
   assert.ok(box.includes("'access taken away'"));
   assert.match(box, /'\/arch\/#stack=' \+ encodeURIComponent\(archStack\.id\) \+ '&open=logins'/);
@@ -567,5 +571,7 @@ test("Start, Stop and Stop now are Keel's own only on the stack Keel's build is 
 
 test("nothing on the page is tied to a stack by the build an older config of the PC names: no worker, no git", () => {
   assert.doesNotMatch(script, /pcBuild|counted\(\)|tick\?\.build|tick\?\.git|tick\.git/);
-  assert.match(script, /const sorted = \(\) => filed\(on \? tick\?\.workers : \[\], logins, false, archStack\);/);
+  // Mended 12-25 12:55: the end of the line is not pinned (it also files the stack's workers that do not run now).
+  assert.match(script, /const sorted = \(\) => [^\n]*filed\(on \? tick\?\.workers : \[\], logins, false, archStack\)/);
+  assert.doesNotMatch(/^const sorted = .*$/m.exec(script)[0], /config|build|role/);
 });
