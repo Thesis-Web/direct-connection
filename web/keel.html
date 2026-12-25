@@ -259,7 +259,8 @@ function queues(rows, asking, seen = {}) {
   for (const r of rows ?? []) {
     for (const e of r.fric ?? []) if (WAITS.includes(e.status)) friction.push({ id: r.id + '#F' + e.n, at: e.at, rev: e.rev, by: e.by, status: e.status, text: e.text, more: e.why });
     if (!r.verdict) continue;
-    verdicts.push({ id: r.id, at: r.verdict.stamp, by: r.verdict.by, text: r.verdict.v });
+    const v = r.verdict;
+    verdicts.push({ id: r.id, at: v.stamp, rev: v.rev, by: v.by, text: [v.v + (v.of !== undefined ? ' ' + v.met + '/' + v.of : ''), v.stale && 'stale', v.disputed && 'disputed'].filter(Boolean).join(' · ') });
     if (r.verdict.disputed) questions.push({ id: r.id, at: r.verdict.disputed.stamp, by: r.verdict.disputed.by, text: 'the verdict (' + r.verdict.v + ') is disputed and waits for your ruling' });
   }
   return { friction: rows ? pile('friction', friction) : null, verdicts: rows ? pile('verdicts', verdicts) : null, questions: pile('questions', questions) };
@@ -271,8 +272,25 @@ function signalOf(key, q, pc) {
   if (pc?.[key]) return [pc[key][0], pc[key][1], 'pc'];
   return q[key] ? [q[key].n, q[key].fresh, 'arch'] : null;
 }
+// The numbers of the bar, of the loaded stack alone (owner 12-24: "the whole ... app is for the active build"): its
+// sections cleared from its own verdicts (section 0 is rules), the tokens the PC counted for its own workers (`spent`,
+// by worker), and the line its own worker is on. `own`: the workers filed under this stack.
+function standing(rows, own, spent) {
+  const parts = new Map(), tokens = {};
+  for (const r of rows ?? []) {
+    const name = /^E(\d+)\./.exec(r.id)?.[1];
+    if (!name || name === '0') continue;
+    const part = parts.get(name) ?? [0, 0];
+    part[1] += 1;
+    if (r.verdict?.v === 'pass' && !r.verdict.stale) part[0] += 1;
+    parts.set(name, part);
+  }
+  for (const w of own) if (spent?.[w.worker]?.[2]) tokens[w.role || 'worker'] = (tokens[w.role || 'worker'] ?? 0) + spent[w.worker][2];
+  const at = own.find((w) => w.state === 'on' && w.id);
+  return { sections: rows ? [...parts].map(([name, [pass, of]]) => [name, pass, of]) : null, working: at ? [at.id, at.worker] : null, tokens, total: Object.values(tokens).reduce((a, b) => a + b, 0) };
+}
 // </queues>
-const SIGNALS = [['friction', 'Friction', 'F'], ['diff', 'Diff', 'D'], ['contra', 'Contra', 'C'], ['drift', 'Drift', 'T'], ['judgements', 'Judgements', 'U'], ['verdicts', 'Verdicts', 'V'], ['requests', 'Requests', 'R'], ['questions', 'Questions', 'Q']];
+const SIGNALS = [['friction', 'Friction', 'F'], ['diff', 'Diff', 'D'], ['contra', 'Contra', 'C'], ['drift', 'Drift', 'T'], ['judgements', 'Judgements', 'U'], ['verdicts', 'Verdicts', 'V'], ['requests', 'Reviews', 'R'], ['questions', 'Questions', 'Q']];
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
 const num = (v) => v >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? Math.round(v / 1e3) + 'k' : String(v || 0);
 const mem = {
@@ -457,7 +475,8 @@ async function readArch() {
     projects = stacks;
     keelStack = keelStacks.find((k) => k.id === wantKeel) ?? keelStacks.find((k) => want && k.arch === want) ?? null;
     archStack = keelStack ? stacks.find((s) => s.id === keelStack.arch) ?? null
-      : stacks.find((s) => s.id === want) ?? stacks.find((s) => s.title === pcBuild()) ?? stacks[0] ?? null;
+      : stacks.find((s) => s.id === want) ?? stacks.find((s) => s.id === mem.get('stack', '')) ?? stacks[0] ?? null;
+    if (archStack) mem.set('stack', archStack.id);
     keelStack ??= (archStack && keelStacks.find((k) => k.arch === archStack.id)) || null;
     void readGit();
     void readLogins();
@@ -522,8 +541,6 @@ function openSignal(key) {
   if (got[2] === 'pc') return openHere('/log/' + key, 'keel-log');
   sawQueue(key, q[key]);
   draw();
-  // OWNER WORDS 12-23: verdicts are a link to Arch, not held.
-  if (key === 'verdicts') return openArch();
   queueBox(key);
   void readQueues(true).then(() => { if ($('#dlg').open && $('#dlg').dataset.queue === key) queueBox(key); });
 }
@@ -534,7 +551,7 @@ function queueBox(key) {
   box(label + ' · ' + projectName() + ' · ' + q.n + ' waiting',
     q.n ? null : el('p', {}, 'Nothing waits here.'),
     ...q.entries.slice().reverse().map((e) => el('div', { class: 'qrow' },
-      el('div', {}, el('span', { class: 'key' }, e.id), ' ', el('small', {}, [e.status, e.by, e.at ? e.at + ' UTC' : ''].filter(Boolean).join(' · '))),
+      el('div', {}, e.worker || !archStack ? el('span', { class: 'key' }, e.id) : el('a', { class: 'key', href: '/arch/#stack=' + encodeURIComponent(archStack.id) + '&line=' + encodeURIComponent(e.id.split('#')[0]), title: 'To this line in Arch' }, e.id), ' ', el('small', {}, [e.status, e.by, e.at ? e.at + ' UTC' : ''].filter(Boolean).join(' · '))),
       el('div', {}, e.text), e.more ? el('small', {}, e.more) : null,
       e.worker ? el('button', { type: 'button', onclick: () => { const w = workers().find((x) => x.worker === e.worker); if (w) openWorker(w); } }, 'Open its window') : null)),
     archStack ? el('div', { class: 'row' }, el('button', { type: 'button', onclick: openArch }, 'Open ' + projectName() + ' in Arch')) : null);
@@ -574,8 +591,7 @@ function slots() {
   return Array.from({ length: 8 }, (_, i) => kept[i] ?? '');
 }
 const projectName = () => archStack?.title ?? keelStack?.name ?? '';
-// The tokens and "working on" are still counted by the PC for the one build its config names: they show on that project
-// only (per stack: step 2 of the design). The signals are the open stack's own queues (see `queues`).
+// The build an older config of the PC names: only its own log files still hang on it (see `signalOf`).
 const pcBuild = () => tick?.stack?.name ?? tick?.build ?? '';
 const counted = () => !!tick && pcBuild() === projectName();
 const sorted = () => filed(on ? tick?.workers : [], logins, counted());
@@ -591,23 +607,23 @@ function doing(w) {
 }
 function draw() {
   if ($('#main').hidden) return;
-  const t = counted() ? tick : null, stack = t?.stack, { own, rest } = sorted(), order = names().map(levelOf), at_ = (w) => (order.indexOf(w.role) + 1 || 99);
+  const t = counted() ? tick : null, { own, rest } = sorted(), read = rowsFor === (archStack?.id ?? '') ? rows : null, st = standing(read, own, on ? tick?.spent : null), order = names().map(levelOf), at_ = (w) => (order.indexOf(w.role) + 1 || 99);
   $('#project').textContent = (projectName() || 'Projects') + ' ▾';
-  $('#rev').textContent = stack ? 'r' + stack.revision : '';
+  $('#rev').textContent = read ? 'r' + rowsRev : '';
   $('#pc').replaceChildren(el('span', { class: 'light ' + (on ? 'good' : 'off') }), on ? ' your PC is connected' : paired ? ' your PC is off' : ' no PC connected');
   $('#connect').hidden = on || paired;
-  const at = t?.working, sect = at?.[0].slice(1).split('.')[0];
+  const at = st.working, sect = /^E(\d+)\./.exec(at?.[0] ?? '')?.[1];
   const stat = (label, ...rest) => el('span', {}, label + ' ', ...rest);
-  $('#stats').replaceChildren(...(t ? [
-    stack ? stat('Sections cleared', el('strong', {}, stack.sections.filter(([, p, n]) => p === n).length + ' of ' + stack.sections.length), el('span', { class: 'segs' }, ...stack.sections.map(([name, p, n]) => {
+  $('#stats').replaceChildren(...[
+    st.sections?.length ? stat('Sections cleared', el('strong', {}, st.sections.filter(([, p, n]) => p === n).length + ' of ' + st.sections.length), el('span', { class: 'segs' }, ...st.sections.map(([name, p, n]) => {
       const s = el('span', { title: 'Section ' + name + ': ' + p + ' of ' + n + ' lines pass', class: name === sect ? 'now' : '' });
       s.style.setProperty('--p', 100 * p / n + '%');
       return s;
     }))) : null,
-    stat('Working on', el('strong', {}, at ? 'section ' + sect + ', ' + at[0] : 'nothing')),
-    stat('Tokens', el('strong', {}, num(Object.values(t.tokens).reduce((a, b) => a + b, 0)))),
-    ...Object.keys(t.tokens).sort().filter((r) => r && t.tokens[r]).map((r) => el('span', { class: r }, el('i', {}, r + ' '), el('strong', {}, num(t.tokens[r])))),
-  ].filter(Boolean) : [el('span', {}, tick && pcBuild() ? 'Your PC counts tokens for ' + pcBuild() + ' only, so far.' : 'The numbers of the build come from your PC, by Direct Connection.')]));
+    stat('Working on', el('strong', {}, at ? (sect ? 'section ' + sect + ', ' : '') + at[0] : 'nothing')),
+    on ? stat('Tokens', el('strong', {}, num(st.total))) : el('span', {}, 'The tokens come from your PC, by Direct Connection.'),
+    ...Object.keys(st.tokens).sort().map((r) => el('span', { class: r }, el('i', {}, r + ' '), el('strong', {}, num(st.tokens[r])))),
+  ].filter(Boolean));
   const q = lined();
   $('#tools').replaceChildren(...SIGNALS.map(([key, label, k]) => {
     const got = signalOf(key, q, t?.signals ?? null);

@@ -16,8 +16,9 @@ const script = page.slice(page.indexOf("<script>"));
 // MISS"), 83 kB on 12-24 about 22:50 (the signal buttons are the queues of the open stack, read from Arch, and a queue is
 // read in a card: his words of 22:11 and 22:14, "126 frictions I need to review ... any build that gets loaded up"). The
 // page holds no unused code; it stays one file, nothing fetched.
-test("the page is light: one file, under 83 kB, nothing fetched from elsewhere", () => {
-  assert.ok(Buffer.byteLength(page) < 83_000);
+test("the page is light: one file, under 85 kB, nothing fetched from elsewhere", () => {
+  // 85 kB on 12-24 about 23:15: the bar counts for the loaded stack and the verdicts are a log on the page (his 23:00 words).
+  assert.ok(Buffer.byteLength(page) < 85_000);
   assert.doesNotMatch(page, /<script[^>]+src=|<link[^>]+href=|@import|https?:\/\/(?!localhost|github\.com)/);
 });
 
@@ -37,7 +38,11 @@ test("no screen, prompt or log passes through the site: they open on the PC", ()
 test("the verdicts are not held on the site: the button opens their log on the PC, or Arch for an older PC", () => {
   // Mended 12-24 about 22:50: the same rule, the code's new shape (a signal is opened where it is kept: the PC's log
   // when the PC has one for this build, else Arch for the verdicts of the open stack).
-  assert.match(script, /got\[2\] === 'pc'\) return openHere\('\/log\/' \+ key[\s\S]{0,300}key === 'verdicts'\) return openArch\(\)/);
+  // Mended 12-24 about 23:15 on OWNER WORDS 23:00: "the verdict just dumping me into arch not so much, sometimes yes I
+  // will use a pin from a verdict log line to take me to the arch line". The verdicts are still held by no site of
+  // ours: the browser reads them from Arch and lists them in a card, each with the way to its line in Arch.
+  assert.match(script, /got\[2\] === 'pc'\) return openHere\('\/log\/' \+ key/);
+  assert.match(script, /href: '\/arch\/#stack=' \+ encodeURIComponent\(archStack\.id\) \+ '&line='/);
   assert.match(script, /openHere\('\/log\/' \+ key/);
 });
 
@@ -48,7 +53,7 @@ test("the layout is kept on the site for the account, the browser's copy the fal
 
 test("no sign-in is kept in the browser", () => {
   const kept = [...script.matchAll(/mem\.set\('([^']+)'/g)].map(([, name]) => name);
-  assert.deepEqual([...new Set(kept)].sort(), ["archTab", "helmTab", "seen", "slots"]);
+  assert.deepEqual([...new Set(kept)].sort(), ["archTab", "helmTab", "seen", "slots", "stack"]);
   assert.doesNotMatch(script, /sessionStorage|document\.cookie|localStorage\.setItem\((?!'keel-' \+ k)/);
 });
 
@@ -216,9 +221,11 @@ test("on a phone the line of the update is short, so the header keeps its button
 // that project... right now ... onclick the page blinks and sends you back to arch".
 // Mended 12-24 about 21:30 (owner, "THE BIG MISS": the page serves any stack): the page names no build of its own. With no
 // stack in the address it opens the one the PC counts for, else the account's first.
-test("the project is the one in the address (#stack=), as Arch keeps it, else the one the PC counts for, else the first", () => {
+// Mended 12-24 about 23:15 on OWNER WORDS 23:00 ("neither have anything to do with the Keel build because it's not active"):
+// with no stack in the address the page opened the build an older config of the PC names. It opens the stack last open here.
+test("the project is the one in the address (#stack=), as Arch keeps it, else the one last open here, else the first", () => {
   assert.match(script, /let want = new URLSearchParams\(location\.hash\.slice\(1\)\)\.get\('stack'\)/);
-  assert.match(script, /stacks\.find\(\(s\) => s\.id === want\) \?\? stacks\.find\(\(s\) => s\.title === pcBuild\(\)\) \?\? stacks\[0\] \?\? null/);
+  assert.match(script, /stacks\.find\(\(s\) => s\.id === want\) \?\? stacks\.find\(\(s\) => s\.id === mem\.get\('stack', ''\)\) \?\? stacks\[0\] \?\? null/);
 });
 
 test("the dropdown top left switches the project in place, and does not go to Arch", () => {
@@ -273,9 +280,12 @@ test("the panels are the open stack's own handlers, in the stack's own order; th
 // BOT WORDS, until step 2 of ~/keel-panel/DESIGN-ANY-STACK.md: the tokens, the signals, "working on" and the sections
 // are still counted by the PC for the one build its config names; they show on that project only, and another project
 // says whose they are.
-test("the numbers the PC still counts for one build show on that project only, and another project says so", () => {
-  assert.match(script, /const counted = \(\) => !!tick && pcBuild\(\) === projectName\(\);/);
-  assert.ok(script.includes("' only, so far.'"));
+// Mended 12-24 about 23:15 on OWNER WORDS 23:00 ("the whole ... Keel app is for the active build"): this test held a
+// bot's rule that the numbers of the bar are the one build of the PC's config and another project "says so". The bar is
+// the loaded stack's (tests/queues.test.mjs, `standing`); what an older config counted shows as nobody else's numbers.
+test("the numbers of the bar are counted for the loaded stack, never said to be another build's", () => {
+  assert.match(script, /st = standing\(read, own, on \? tick\?\.spent : null\)/);
+  assert.ok(!script.includes("' only, so far.'"));
 });
 
 // Part 2. OWNER WORDS 12-23 ~12:11: "in the keel drop down I should be able to "new Keel stack" this stack would be

@@ -124,5 +124,5 @@ test("the verdicts are a log read at a glance: each judged line with its verdict
 
 test("the button is Reviews, and the bar never says its numbers are another build's", () => {
   assert.match(page, /\['requests', 'Reviews', 'R'\]/);
-  assert.doesNotMatch(page, /counts tokens for|Your PC runs /);
+  assert.doesNotMatch(page, /counts tokens for|Your PC runs <|'Your PC runs ' \+/);
 });
