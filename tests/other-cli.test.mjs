@@ -52,7 +52,7 @@ test("a worker of Codex and one of Ollama: each its CLI, its light, its tokens o
 
   // Codex: working by its log (a turn begun), its tokens from its log: new input 1000 - 400 read again, and 50 out.
   let tick = await last((one) => worker(one, "cx") && worker(one, "ol"), "both workers show");
-  // Mended 12-24 22:1x: each worker of the tick also names its Arch login (tests/anystack.test.mjs); none is read for another CLI yet.
+  // Mended 12-24 about 21:30: each worker of the tick also names its Arch login (tests/anystack.test.mjs); none is read for another CLI yet.
   assert.deepEqual({ ...worker(tick, "cx"), quiet: 0, window: 0 }, { worker: "cx", role: "builder", kind: "tmux", cli: "codex", id: "", step: 0, window: 0, quiet: 0, state: "on", login: "" });
   tick = await last((one) => one.spent.cx, "the tokens of Codex are counted");
   assert.deepEqual(tick.spent.cx, ["builder", "codex", 650, 650]);

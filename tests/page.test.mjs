@@ -11,7 +11,7 @@ const local = readFileSync(join(root, "pc/window.html"), "utf8");
 const script = page.slice(page.indexOf("<script>"));
 
 // OWNER WORDS 12-23: "the page is light, no live stream on it". The number is BOT WORDS: 60 kB at first, 70 kB on 12-23
-// (the panels edit a handler), 75 kB on 12-24 (line by line, with notes on a line: both his words), 78 kB on 12-24 21:5x
+// (the panels edit a handler), 75 kB on 12-24 (line by line, with notes on a line: both his words), 78 kB on 12-24 about 21:30
 // (the page serves any stack: the workers by their login, the panels by the stack's own handlers; his words "THE BIG
 // MISS"). The page holds no unused code; it stays one file, nothing fetched.
 test("the page is light: one file, under 78 kB, nothing fetched from elsewhere", () => {
@@ -210,7 +210,7 @@ test("on a phone the line of the update is short, so the header keeps its button
 // Owner, 12-23 12:11: "clicking that tab should open Keel but retain the project that was open in arch... likewise in
 // Keel (the web app product) if I select a different project from the dropdown top left the project should switch to
 // that project... right now ... onclick the page blinks and sends you back to arch".
-// Mended 12-24 21:5x (owner, "THE BIG MISS": the page serves any stack): the page names no build of its own. With no
+// Mended 12-24 about 21:30 (owner, "THE BIG MISS": the page serves any stack): the page names no build of its own. With no
 // stack in the address it opens the one the PC counts for, else the account's first.
 test("the project is the one in the address (#stack=), as Arch keeps it, else the one the PC counts for, else the first", () => {
   assert.match(script, /let want = new URLSearchParams\(location\.hash\.slice\(1\)\)\.get\('stack'\)/);
@@ -225,7 +225,7 @@ test("the dropdown top left switches the project in place, and does not go to Ar
   assert.match(script, /\$\('#archTab'\)\.onclick = openArch;/);
 });
 
-// Mended 12-24 21:5x. OWNER WORDS 12-24 20:00 and 20:20 (JOB-MENUS "THE BIG MISS"): "I feel like you built an agent
+// Mended 12-24 about 21:30. OWNER WORDS 12-24 20:00 and 20:20 (JOB-MENUS "THE BIG MISS"): "I feel like you built an agent
 // app to build keel????? instead of building an agentic app to build any arch stack that it's served??? those buttons
 // have to see what ever workers are assgined to that stack ... each stack will have different workers signed in on
 // different creds"; "the active stack is in the drop down and those workers are cred's into that stack,, they are tied
@@ -483,7 +483,7 @@ test("Git opens the repository of the open project, as Arch has it connected, at
   const open = fn("openGit");
   assert.match(read, /send\('\/api\/code', \{ stack: id \}\)/);
   assert.match(read, /'\/tree\/' \+ got\.branch\.split\('\/'\)\.map\(encodeURIComponent\)\.join\('\/'\)/);
-  // Mended 12-24 21:5x: `ours()` is gone with "the project the PC runs"; the PC's own repository is still used only on the project its numbers are of.
+  // Mended 12-24 about 21:30: `ours()` is gone with "the project the PC runs"; the PC's own repository is still used only on the project its numbers are of.
   assert.match(open, /\(archStack && projGit\) \|\| \(counted\(\) \? tick\?\.git\?\.web : ''\)/);
   assert.match(open, /window\.open\(web, '_blank', 'noopener'\)/);
   assert.ok(script.includes("'No git is connected to this project in Arch yet.'"));
