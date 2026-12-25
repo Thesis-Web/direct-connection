@@ -27,7 +27,7 @@ import { cliOfProcess, clisOf, readLine, readWhole, stoppedOf, sumOf } from "./c
 import { askLimits, createWatch, readProcs } from "./watch.mjs";
 import { keepLedger, ledgerRows } from "./ledger.mjs";
 import { readLedger } from "./ledger.mjs";
-import { checkoutOf, cleanStack, logsOf, readRepo } from "./docs.mjs";
+import { checkoutOf, cleanStack, logsOf, readRepo, sessionFolders, besideOf } from "./docs.mjs";
 import { packOf, readDiffs, seal, sealKey } from "./pack.mjs";
 
 // --unit prints a systemd user unit that starts this with the PC (see the
@@ -1297,13 +1297,24 @@ const posts = {
   },
 };
 // <docs> The docs of one stack: what was handed for it, its checkout on this PC, its own workers' rows of the ledger.
+const looked = new Map(); // a stack and its repository -> the checkout found among the sessions' folders, and when
 async function docsOf(stack) {
   const now = new Date(), id = /^[A-Za-z0-9_-]{1,80}$/.test(String(stack ?? "")) ? String(stack) : "";
   const handed = id ? kept(`docs-${id}.json`, null) : null;
   const titles = new Set(handed ? [handed.stack.title, handed.stack.id] : []), names = new Set(handed?.workers ?? []);
   // The folders its workers run in now (a worker signed in to it, or one the page files under it).
   const folders = handed ? of("worker:").filter((w) => w.pid && (titles.has(w.stack) || names.has(w.worker))).map((w) => { try { return readlinkSync(`/proc/${w.pid}/cwd`); } catch { return ""; } }) : [];
-  const dir = handed ? checkoutOf(handed.code, folders) : null;
+  // Arch's folder and the workers' first; then, looked for at most once a minute a stack, every folder a session of
+  // this PC ran in and the checkouts beside those (a stack with a connected repository and no worker running: B92).
+  let dir = handed ? checkoutOf(handed.code, folders) : null;
+  if (handed && !dir && handed.code?.repo && handed.code.repo !== handed.code.root) {
+    const key = `${id} ${handed.code.repo}`, was = looked.get(key);
+    if (was && (was.dir ? existsSync(was.dir) : now - was.at < 60_000)) dir = was.dir;
+    else {
+      const ran = sessionFolders(homedir());
+      looked.set(key, { dir: (dir = checkoutOf({ repo: handed.code.repo, root: "" }, [...ran, ...besideOf(ran)])), at: +now });
+    }
+  }
   const repo = dir ? readRepo(dir) : { sheets: [], contra: [], commits: [] };
   // Keel's live turns of this stack, handed by the Helm, stand over the ones committed to its repository.
   const sheets = [...new Map([...repo.sheets, ...(handed?.turns ?? [])].map((s) => [s.turn, s])).values()];

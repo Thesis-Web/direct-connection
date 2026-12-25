@@ -6,8 +6,8 @@
 // with no tick yet starts when the one before ended. A row with only a time belongs to the run whose time holds it.
 // Numbers, names, headings and the words of Arch's own entries only: never a line's text, a body, a prompt or a screen.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 const LINE = /\b[LRBE]\d+(?:\.\d+)*\b/g;
 export const linesIn = (text) => [...new Set(String(text ?? "").match(LINE) ?? [])];
@@ -132,6 +132,42 @@ export function checkoutOf(code, folders = []) {
     if (want ? origin === want : dir === root && !origin) return top;
   }
   return null;
+}
+
+// Every folder an agent session of this PC has run in, the newest first (BOT WORDS, friction log B92): Claude Code keeps
+// a folder of logs for each, and its newest log names the folder. They are only places to LOOK for a stack's checkout
+// when Arch names no folder and no worker of the stack runs: `checkoutOf` still takes none but the repository Arch names.
+export function sessionFolders(home) {
+  const root = join(home, ".claude", "projects"), found = [];
+  let dirs = [];
+  try { dirs = readdirSync(root); } catch {}
+  for (const name of dirs) {
+    try {
+      const logs = readdirSync(join(root, name)).filter((n) => n.endsWith(".jsonl")).map((n) => ({ n, at: statSync(join(root, name, n)).mtimeMs })).sort((a, b) => b.at - a.at);
+      if (!logs.length) continue;
+      const fd = openSync(join(root, name, logs[0].n), "r"), head = Buffer.alloc(65536);
+      const text = head.subarray(0, readSync(fd, head, 0, head.length, 0)).toString("utf8");
+      closeSync(fd);
+      const m = /"cwd":("(?:[^"\\]|\\.)*")/.exec(text);
+      if (m) found.push({ dir: JSON.parse(m[1]), at: logs[0].at });
+    } catch {}
+  }
+  return [...new Set(found.sort((a, b) => b.at - a.at).map((f) => f.dir))];
+}
+
+// The checkouts beside the ones those folders are in (people keep their repositories together; on the hub no session had
+// run IN the checkout of one stack). Places to look, no more: `checkoutOf` takes only the repository Arch names.
+export function besideOf(folders) {
+  const out = new Set();
+  for (const dir of folders) {
+    let top = dir;
+    while (top !== dirname(top) && !existsSync(join(top, ".git"))) top = dirname(top);
+    if (top === dirname(top)) continue;
+    try {
+      for (const name of readdirSync(dirname(top))) if (existsSync(join(dirname(top), name, ".git"))) out.add(join(dirname(top), name));
+    } catch {}
+  }
+  return [...out];
 }
 
 // What the Helm hands (e4), read in the user's browser with the one sign-in, for ONE stack: the stack (id, title), its
