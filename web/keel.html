@@ -252,12 +252,12 @@ function filed(list, logins, counted) {
 const WAITS = ['current', 'proposed'];
 function queues(rows, asking, seen = {}) {
   const pile = (key, list) => {
-    list.sort((a, b) => String(a.at ?? '').localeCompare(String(b.at ?? '')));
+    list.sort((a, b) => String(a.at ?? '').localeCompare(String(b.at ?? '')) || (a.rev ?? 0) - (b.rev ?? 0));
     return { n: list.length, fresh: list.filter((e) => e.worker || String(e.at ?? '') > (seen[key] ?? '')).length, newest: list.reduce((m, e) => (String(e.at ?? '') > m ? e.at : m), ''), entries: list };
   };
   const friction = [], verdicts = [], questions = (asking ?? []).map((w) => ({ id: w.worker, worker: w.worker, text: 'waits for your answer' }));
   for (const r of rows ?? []) {
-    for (const e of r.fric ?? []) if (WAITS.includes(e.status)) friction.push({ id: r.id + '#F' + e.n, at: e.at, by: e.by, status: e.status, text: e.text, more: e.why });
+    for (const e of r.fric ?? []) if (WAITS.includes(e.status)) friction.push({ id: r.id + '#F' + e.n, at: e.at, rev: e.rev, by: e.by, status: e.status, text: e.text, more: e.why });
     if (!r.verdict) continue;
     verdicts.push({ id: r.id, at: r.verdict.stamp, by: r.verdict.by, text: r.verdict.v });
     if (r.verdict.disputed) questions.push({ id: r.id, at: r.verdict.disputed.stamp, by: r.verdict.disputed.by, text: 'the verdict (' + r.verdict.v + ') is disputed and waits for your ruling' });
