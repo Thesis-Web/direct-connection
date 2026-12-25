@@ -287,7 +287,9 @@ function standing(rows, own, spent) {
   }
   for (const w of own) if (spent?.[w.worker]?.[2]) tokens[w.role || 'worker'] = (tokens[w.role || 'worker'] ?? 0) + spent[w.worker][2];
   const at = own.find((w) => w.state === 'on' && w.id);
-  return { sections: rows ? [...parts].map(([name, [pass, of]]) => [name, pass, of]) : null, working: at ? [at.id, at.worker] : null, tokens, total: Object.values(tokens).reduce((a, b) => a + b, 0) };
+  return { sections: rows ? [...parts].map(([name, [pass, of]]) => [name, pass, of]) : null, working: at ? [at.id, at.worker] : null, tokens,
+    // null: the PC holds no count for any worker of this stack (a zero would be a false count)
+    total: own.some((w) => spent?.[w.worker]) ? Object.values(tokens).reduce((a, b) => a + b, 0) : null };
 }
 // </queues>
 const SIGNALS = [['friction', 'Friction', 'F'], ['diff', 'Diff', 'D'], ['contra', 'Contra', 'C'], ['drift', 'Drift', 'T'], ['judgements', 'Judgements', 'U'], ['verdicts', 'Verdicts', 'V'], ['requests', 'Reviews', 'R'], ['questions', 'Questions', 'Q']];
@@ -621,7 +623,7 @@ function draw() {
       return s;
     }))) : null,
     stat('Working on', el('strong', {}, at ? (sect ? 'section ' + sect + ', ' : '') + at[0] : 'nothing')),
-    on ? stat('Tokens', el('strong', {}, num(st.total))) : el('span', {}, 'The tokens come from your PC, by Direct Connection.'),
+    !on ? el('span', {}, 'The tokens come from your PC, by Direct Connection.') : st.total === null ? el('span', {}, own.length ? 'Tokens: your PC has not counted them for the workers of this stack yet' : '') : stat('Tokens', el('strong', {}, num(st.total))),
     ...Object.keys(st.tokens).sort().map((r) => el('span', { class: r }, el('i', {}, r + ' '), el('strong', {}, num(st.tokens[r])))),
   ].filter(Boolean));
   const q = lined();
