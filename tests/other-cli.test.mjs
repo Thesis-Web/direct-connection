@@ -53,12 +53,12 @@ test("a worker of Codex and one of Ollama: each its CLI, its light, its tokens o
   // Codex: working by its log (a turn begun), its tokens from its log: new input 1000 - 400 read again, and 50 out.
   let tick = await last((one) => worker(one, "cx") && worker(one, "ol"), "both workers show");
   // Mended 12-24 about 21:30: each worker of the tick also names its Arch login (tests/anystack.test.mjs); none is read for another CLI yet.
-  assert.deepEqual({ ...worker(tick, "cx"), quiet: 0, window: 0 }, { worker: "cx", role: "builder", kind: "tmux", cli: "codex", id: "", step: 0, window: 0, quiet: 0, state: "on", login: "" });
+  assert.deepEqual({ ...worker(tick, "cx"), quiet: 0, window: 0 }, { worker: "cx", role: "builder", kind: "tmux", cli: "codex", id: "", step: 0, window: 0, quiet: 0, state: "on", login: "", stack: "" }); // 12-25: the tick names the stack of a sign-in too (none here)
   tick = await last((one) => one.spent.cx, "the tokens of Codex are counted");
-  assert.deepEqual(tick.spent.cx, ["builder", "codex", 650, 650]);
+  assert.deepEqual(tick.spent.cx, ["builder", "codex", 650, 650, "", ""]); // 12-25: its login and stack stand after the counts (none here)
   assert.equal(tick.tokens.builder, 650);
   // Ollama writes no log of its tokens: not logged, never 0. Its light is its screen: still, so idle.
-  assert.deepEqual(tick.spent.ol, ["judge", "ollama", null, null]);
+  assert.deepEqual(tick.spent.ol, ["judge", "ollama", null, null, "", ""]); // 12-25: as above
   tick = await last((one) => worker(one, "ol")?.state === "idle", "Ollama is idle while its screen is still");
   assert.equal(worker(tick, "ol").cli, "ollama");
   // A line typed to Ollama: its screen moves, so it is working; then still again.

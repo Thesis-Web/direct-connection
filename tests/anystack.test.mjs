@@ -129,9 +129,8 @@ test("a worker started again under the same name keeps its last login and stack 
   type("keeps", "sign Mill-judge");
   await last((one) => worker(one, "keeps")?.login === "Mill-judge", "signed in");
   tmux("kill-session", "-t", "=keeps");
-  await last((one) => !worker(one, "keeps"), "it ended");
   tmux("new-session", "-d", "-s", "keeps", "-c", home, "-x", "100", "-y", "30", process.execPath, fake, "--name", "keeps");
-  let tick = await last((one) => worker(one, "keeps"), "it runs again, a new session with an empty log");
+  let tick = await last((one) => worker(one, "keeps")?.window === 0, "it runs again, a new session with an empty log");
   assert.equal(worker(tick, "keeps").login, "Mill-judge");
   assert.equal(worker(tick, "keeps").stack, "Mill Two");
   const keptText = readFileSync(join(dir, "workers.json"), "utf8");

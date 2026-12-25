@@ -250,7 +250,7 @@ test("the page names no build, no seat and no level of its own: no fixed list fi
 
 test("the workers of the open stack are the ones whose login is a login of that stack in Arch, read with the visitor's own sign-in", () => {
   assert.match(fn("readLogins"), /send\('\/api\/users', \{ stack: id \}\)/);
-  assert.match(script, /const sorted = \(\) => filed\(on \? tick\?\.workers : \[\], logins, counted\(\)\);/);
+  assert.match(script, /const sorted = \(\) => filed\(on \? tick\?\.workers : \[\], logins, counted\(\), archStack\);/); // 12-25: the open stack is handed too
   assert.match(script, /const workers = \(\) => sorted\(\)\.own;/);
   const drawn = fn("draw"), bar = drawn.slice(drawn.indexOf("$('#agents')"), drawn.indexOf("drawPanes()"));
   assert.match(bar, /own\.length/);

@@ -197,7 +197,7 @@ test("a seat that goes on with a log already read (--resume) is read once more, 
   await last((one) => one.spent.back?.[2] === 15, "the earlier log of the seat is counted");
   tmux("new-session", "-d", "-s", "back", "-c", home, "-x", "100", "-y", "30", process.execPath, fake, "--name", "back", "--resume", old);
   const tick = await last((one) => worker(one, "back"), "the seat shows, gone on with");
-  assert.deepEqual(tick.spent.back.slice(2), [15, 15], "its log counted once, not again");
+  assert.deepEqual(tick.spent.back.slice(2, 4), [15, 15], "its log counted once, not again"); // 12-25: the login and stack stand after the two counts
   const page = await Promise.race([fetch(`${at}/`).then((res) => res.status), wait(3000).then(() => "no answer in 3 s")]);
   assert.equal(page, 200);
 });

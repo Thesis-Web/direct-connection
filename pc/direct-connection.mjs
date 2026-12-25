@@ -131,11 +131,41 @@ function loginIn(text) {
     for (const [, one, two] of text.matchAll(SIGN)) found = one ?? two;
     return found;
 }
+// The stack a sign-in names (`--stack "<title or id>"`), the name only: a login may be a login of two stacks, and the
+// worker is of the one it signs in to. A worker handed the way in to a stack (a handler that says `--user <login>`) is
+// of that stack before its first sign-in (owner 12-25: "the worker run lights on helm which are not working with the
+// active build"; found: the workers that had not signed in since they were cleared were filed under no stack).
+const STACK = /--stack[ =]+(?:\\*(["'])(.{1,120}?)\\*\1|([^\s"'\\]{1,120}))/g;
+function stackIn(text) {
+    let found = "";
+    for (const [, , quoted, bare] of text.matchAll(STACK)) found = quoted ?? bare;
+    return found;
+}
 const bySession = new Map(); // the session of a log -> the log
-const loginOf = (session) => bySession.get(session)?.login || bySession.get(session)?.handed || "";
+// What the PC keeps of each worker, in its own folder: its last login and stack (names only) and the sessions it ran,
+// so a worker cleared or started again is still of its stack, and its tokens are still its own. A newer sign-in replaces it.
+const known = kept("workers.json", {});
+const sessionOf = new Map(Object.entries(known).flatMap(([name, one]) => (one.sessions ?? []).map((session) => [session, name])));
+function signOf(one) {
+    const log = bySession.get(one.session), had = known[one.seat] ?? {};
+    const login = log?.login || log?.handed || "", stack = log?.stack || log?.handedStack || "";
+    const now = login ? { login, stack: stack || (had.login === login ? had.stack ?? "" : "") }
+        : stack && had.stack && had.stack !== stack ? { login: "", stack }
+        : { login: had.login ?? "", stack: stack || had.stack || "" };
+    const sessions = had.sessions ?? [];
+    if (now.login !== (had.login ?? "") || now.stack !== (had.stack ?? "") || !sessions.includes(one.session)) {
+        known[one.seat] = { ...now, since: had.since ?? new Date().toISOString(), sessions: sessions.includes(one.session) ? sessions : [...sessions, one.session] };
+        sessionOf.set(one.session, one.seat);
+        keep("workers.json", known);
+    }
+    return now;
+}
 function readEntry(log, line, live) {
     const names = signsIn(line), answer = line.includes('"type":"assistant"');
-    if (names && !answer) log.handed = loginIn(line) || log.handed;
+    if (names && !answer) {
+        log.handed = loginIn(line) || log.handed;
+        log.handedStack = stackIn(line) || log.handedStack;
+    }
     // Most of a log is what tools gave back: it is passed over unread.
     if (!line.includes('"type":"assistant"') &&
         !line.includes('"custom-title"') &&
@@ -194,7 +224,10 @@ function readEntry(log, line, live) {
     if (names && Array.isArray(content)) {
         for (const part of content) {
             const call = part.type === "tool_use" ? JSON.stringify(part.input ?? {}) : "";
-            if (signsIn(call)) log.login = loginIn(call) || log.login;
+            if (signsIn(call)) {
+                log.login = loginIn(call) || log.login;
+                log.stack = stackIn(call) || log.stack;
+            }
         }
     }
     if (id && usage && model !== "<synthetic>") {
@@ -256,6 +289,8 @@ function readLog(path) {
             last: 0,
             login: "",
             handed: "",
+            stack: "",
+            handedStack: "",
         };
         logs.set(path, log);
         bySession.set(basename(path, ".jsonl"), log);
@@ -272,6 +307,8 @@ function readLog(path) {
     // session was named and also after the seat is cleared.
     if (live)
         log.seat = live.seat;
+    else if (!log.seat)
+        log.seat = sessionOf.get(basename(path, ".jsonl")) ?? "";
     const chunk = Buffer.alloc(1 << 20);
     const held = log.rest === "" ? [] : [Buffer.from(log.rest, "latin1")];
     try {
@@ -297,10 +334,12 @@ function readLog(path) {
     }
 }
 function putSeat(one) {
+    const { login, stack } = signOf(one);
     set(`worker:${one.seat}`, {
         worker: one.seat,
         role: one.role,
-        login: loginOf(one.session),
+        login,
+        stack,
         kind: "tmux",
         status: one.status,
         model: one.model,
@@ -322,10 +361,12 @@ function putTokens() {
     for (const [path, log] of logs) {
         const name = log.seat || liveOf(path)?.seat || (nameIs.get(log.name) ?? log.name);
         const { sum } = log;
-        const role = roleOf.get(name);
-        if (!role)
+        // Every worker is counted, by its name (owner 12-24: "the whole ... Keel app is for the active build"): a log
+        // that was a worker's is that worker's; a seat of the older config keeps its role; another log is no worker's.
+        const role = roleOf.get(name) ?? "";
+        if (!role && !(log.seat || liveOf(path)))
             continue;
-        const own = (by[name] ??= { role, cli: "claude", fresh: 0, reread: 0, out: 0, today: 0 });
+        const own = (by[name] ??= { role, cli: "claude", fresh: 0, reread: 0, out: 0, today: 0, login: known[name]?.login ?? "", stack: known[name]?.stack ?? "" });
         own.fresh += sum.fresh;
         own.reread += sum.reread;
         own.out += sum.out;
@@ -1037,7 +1078,7 @@ function tick() {
   const tokens = {};
   let reread = 0;
   for (const one of Object.values(counted).filter(({ fresh }) => fresh !== null)) {
-    tokens[one.role] = (tokens[one.role] ?? 0) + one.fresh + one.out;
+    tokens[one.role || "worker"] = (tokens[one.role || "worker"] ?? 0) + one.fresh + one.out;
     reread += one.reread;
   }
   return {
@@ -1048,6 +1089,8 @@ function tick() {
       worker: one.worker, role: one.role, kind: one.kind, id: one.id, step: one.steps, window: one.window,
       // The Arch login it signs in with, the name only: the page files the worker under the stack of that login.
       login: one.login ?? "",
+      // The stack that sign-in names, the name only: a login of two stacks shows its worker on the one it signed in to.
+      stack: one.stack ?? "",
       state: isAsking(one) ? "ask" : isOn(one) ? "on" : isStopped(one) ? "stopped" : "idle",
       // Its CLI, and how long nothing has moved in its log, by the minute (so the tick does not change each second).
       cli: one.cli ?? "claude",
@@ -1061,7 +1104,7 @@ function tick() {
     tokens, reread,
     // The tokens of each worker (new input and output), in all and today: [role, CLI, in all, today]. null: not logged.
     since: config.since,
-    spent: Object.fromEntries(Object.entries(counted).map(([name, one]) => [name, [one.role, one.cli ?? "claude", one.fresh === null ? null : one.fresh + one.out, one.today ?? null]])),
+    spent: Object.fromEntries(Object.entries(counted).map(([name, one]) => [name, [one.role, one.cli ?? "claude", one.fresh === null ? null : one.fresh + one.out, one.today ?? null, one.login ?? "", one.stack ?? ""]])),
     signals: Object.fromEntries([...things].filter(([name]) => name.startsWith("signal:")).map(([name, { n, fresh }]) => [name.slice(7), [n, fresh]])),
     stack: stack ?? null,
     git: repo ? { web: repo.web, branch: repo.branch, ahead: repo.ahead } : null,
