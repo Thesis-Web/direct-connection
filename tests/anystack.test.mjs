@@ -122,6 +122,10 @@ test("each worker names the stack its sign-in names; one handed the way in to a 
   type("st two", 'read your handler: node arch-read.mjs https://arch.test --stack "Other Stack" --user <login> --pass-file creds/<role>.pass info');
   tick = await last((one) => worker(one, "st two")?.stack === "Other Stack", "the stack it was handed the way in to");
   assert.equal(worker(tick, "st two").login, "", "a placeholder is no login");
+  // A placeholder is no stack either (seen on the hub trial 12-25: a handler's `--stack "<stack>"` was taken as one).
+  type("st two", 'the general way: node arch-read.mjs https://arch.test --stack "<stack>" --user <login> --pass-file <file> info, or --stack $STACK --user <login> --pass-file <file>');
+  await wait(1500);
+  assert.equal(worker((await last((one) => worker(one, "st two"), "it shows")), "st two").stack, "Other Stack");
 });
 
 test("a worker started again under the same name keeps its last login and stack until it signs in anew; the PC keeps names only", async (t) => {
