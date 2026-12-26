@@ -54,6 +54,7 @@ header button, header .btn, #tools button { flex: none; white-space: nowrap; }
 #tools > * { flex: 1 0 auto; text-align: center; white-space: nowrap; }
 #tools .new { color: #fff; border-color: var(--warn); animation: flash 1.1s ease-in-out infinite; }
 #tools .new b { color: var(--warn); }
+#tools .none { opacity: .55; }
 @keyframes flash { 50% { background: color-mix(in srgb, var(--warn) 34%, var(--box)); } }
 #stats { gap: 26px; font-size: 13px; color: var(--dim); white-space: nowrap; padding-block: 8px; }
 #stats strong { color: #eef2f3; font-size: 14px; font-variant-numeric: tabular-nums; }
@@ -268,26 +269,29 @@ function queues(rows, asking, seen = {}) {
     list.sort((a, b) => String(a.at ?? '').localeCompare(String(b.at ?? '')) || (a.rev ?? 0) - (b.rev ?? 0));
     return { n: list.length, fresh: list.filter((e) => e.worker || String(e.at ?? '') > (seen[key] ?? '')).length, newest: list.reduce((m, e) => (String(e.at ?? '') > m ? e.at : m), ''), entries: list };
   };
-  const friction = [], verdicts = [], reviews = [], questions = (asking ?? []).map((w) => ({ id: w.worker, worker: w.worker, text: 'waits for your answer' }));
+  const friction = [], verdicts = [], reviews = [], prov = [], questions = (asking ?? []).map((w) => ({ id: w.worker, worker: w.worker, text: 'waits for your answer' }));
   for (const r of rows ?? []) {
     const why = r.pins?.some((p) => p.stale) ? 'Support changed' : r.id[0] !== 'L' && Array.isArray(r.pins) && !r.pins.length ? 'Missing pin' : r.review;
     if (why) reviews.push({ id: r.id, text: why + (r.review && why !== r.review ? ' · ' + r.review : '') });
-    for (const e of r.fric ?? []) if (WAITS.includes(e.status)) friction.push({ id: r.id + '#F' + e.n, at: e.at, rev: e.rev, by: e.by, status: e.status, text: e.text, more: e.why });
+    for (const t of String(r.prov ?? '').split('\n')) { const m = /^(?:\(\w+\) )?\[(\S+) · ([\d-]+ [\d:]+) UTC · r(\d+) · ([^\]]*)\] (.*)$/.exec(t); if (m) prov.push({ id: m[1], at: m[2], rev: +m[3], by: m[4], text: m[5] }); }
+    for (const e of r.fric ?? []) friction.push({ id: r.id + '#F' + e.n, at: e.at, rev: e.rev, by: e.by, status: e.status, text: e.text, more: e.why });
     if (!r.verdict) continue;
     const v = r.verdict;
     verdicts.push({ id: r.id, at: v.stamp, rev: v.rev, by: v.by, text: [v.v + (v.of !== undefined ? ' ' + v.met + '/' + v.of : ''), v.stale && 'stale', v.disputed && 'disputed'].filter(Boolean).join(' · ') });
     if (r.verdict.disputed) questions.push({ id: r.id, at: r.verdict.disputed.stamp, by: r.verdict.disputed.by, text: 'the verdict (' + r.verdict.v + ') is disputed and waits for your ruling' });
   }
-  return { friction: rows ? pile('friction', friction) : null, verdicts: rows ? pile('verdicts', verdicts) : null, requests: rows ? pile('requests', reviews) : null, questions: pile('questions', questions) };
+  return { friction: rows ? { ...pile('friction', friction), waits: friction.filter((e) => WAITS.includes(e.status)).length } : null, provenance: rows ? pile('provenance', prov) : null, verdicts: rows ? pile('verdicts', verdicts) : null, requests: rows ? pile('requests', reviews) : null, questions: pile('questions', questions) };
 }
-// What stands behind a signal on the open stack: [how many, how many are new, where they are], or null: nothing, so no
-// button. `logs`: what the PC counted of this stack's own build logs, read in the checkout of its repository (owner
-// 12-24: "diff , contra, drift are my logs that are normally part of my builds"): a log -> [entries, time of the newest].
-const BUILT = ['diff', 'contra', 'drift'];
+// What stands behind a signal on the open stack: [how many, how many are new, where they are]. Every signal has its
+// button on every stack, 0 or not (owner 12-26: "the ... buttons should have never been 'fixed' or deleted ... just
+// because a ... active build doesn't have those logs"). How many is null where nothing is counted yet (no record
+// read from Arch; the PC has not counted the stack): a 0 there would be a false count. `logs`: what the PC counted of
+// this stack: its own build logs (owner 12-24: "diff , contra, drift are my logs that are normally part of my builds")
+// and its judgements (BOT WORDS: every verdict given, from the history the Helm's Docs handed), a log -> [entries, newest].
+const BUILT = ['diff', 'contra', 'drift', 'judgements'];
 function signalOf(key, q, logs, seen = {}) {
-  if (key === 'questions') return [q.questions.n, q.questions.fresh, 'arch'];
-  if (BUILT.includes(key)) return logs?.[key]?.[0] ? [logs[key][0], String(logs[key][1] ?? '') > (seen[key] ?? '') ? 1 : 0, 'docs'] : null;
-  return q[key] && (q[key].n || key !== 'requests') ? [q[key].n, q[key].fresh, 'arch'] : null;
+  if (BUILT.includes(key)) { const got = logs?.[key]; return [got ? got[0] : logs && key !== 'judgements' ? 0 : null, got?.[0] && String(got[1] ?? '') > (seen[key] ?? '') ? 1 : 0, 'docs']; }
+  return [q[key] ? q[key].n : null, q[key]?.fresh ?? 0, 'arch'];
 }
 // The numbers of the bar, of the loaded stack alone (owner 12-24: "the whole ... app is for the active build"): its
 // sections cleared from its own verdicts (section 0 is rules), the tokens the PC counted for its own workers (`spent`,
@@ -309,7 +313,7 @@ function standing(rows, own, spent) {
     total: own.some((w) => spent?.[w.worker]) ? Object.values(tokens).reduce((a, b) => a + b, 0) : null };
 }
 // </queues>
-const SIGNALS = [['friction', 'Friction', 'F'], ['diff', 'Diff', 'D'], ['contra', 'Contra', 'C'], ['drift', 'Drift', 'T'], ['judgements', 'Judgements', 'U'], ['verdicts', 'Verdicts', 'V'], ['requests', 'Reviews', 'R'], ['questions', 'Questions', 'Q']];
+const SIGNALS = [['friction', 'Friction', 'F'], ['diff', 'Diff', 'D'], ['contra', 'Contra', 'C'], ['drift', 'Drift', 'T'], ['judgements', 'Judgements', 'U'], ['verdicts', 'Verdicts', 'V'], ['provenance', 'Provenance', 'O'], ['requests', 'Reviews', 'R'], ['questions', 'Questions', 'Q']];
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
 const num = (v) => v >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? Math.round(v / 1e3) + 'k' : String(v || 0);
 const mem = {
@@ -537,7 +541,7 @@ async function readQueues(now) {
   [rows, rowsRev, rowsAt] = [got.rows, at.rev, Date.now()];
   // The first time a stack is read here, what it holds already is not lit as new; a question stays lit until opened.
   const q = lined(), was = seenOf();
-  for (const key of ['friction', 'verdicts']) if (was[key] === undefined) sawQueue(key, q[key]);
+  for (const key of ['friction', 'verdicts', 'provenance']) if (was[key] === undefined) sawQueue(key, q[key]);
   draw();
 }
 const seenOf = () => mem.get('seen', {})[stackKey()] ?? {};
@@ -560,8 +564,10 @@ const builtLogs = () => (on && tick?.logs?.[archStack?.id]) || null;
 const openLog = (key) => openHere('/docs#stack=' + encodeURIComponent(archStack.id) + '&log=' + key, 'keel-docs');
 function openSignal(key) {
   const q = lined(), logs = builtLogs(), got = signalOf(key, q, logs, seenOf());
-  if (!got) return toast('Nothing of this kind is kept for ' + (projectName() || 'this stack') + ' yet.');
-  if (got[2] === 'docs') { sawQueue(key, { newest: logs[key][1] }); draw(); return openLog(key); }
+  if (!archStack) return toast('Open a project first: the signals are the open project\'s.');
+  // a log kept on the PC opens there, an empty one too: it says what it holds and where it is read from
+  if (got[2] === 'docs') { sawQueue(key, { newest: logs?.[key]?.[1] }); draw(); return openLog(key === 'judgements' ? 'verdicts' : key); }
+  if (!q[key]) return toast('The records of ' + projectName() + ' are not read from Arch yet.');
   sawQueue(key, q[key]);
   draw();
   queueBox(key);
@@ -571,9 +577,9 @@ function openSignal(key) {
 function queueBox(key) {
   const q = lined()[key], label = SIGNALS.find(([k]) => k === key)[1];
   sawQueue(key, q);
-  box(label + ' · ' + projectName() + ' · ' + q.n + ' waiting',
-    q.n ? null : el('p', {}, 'Nothing waits here.'),
-    ...q.entries.slice().reverse().map((e) => el('div', { class: 'qrow' },
+  box(label + ' · ' + projectName() + ' · ' + q.n + (q.waits !== undefined ? ' · ' + q.waits + ' waiting' : /^(req|que)/.test(key) ? ' waiting' : ''),
+    q.n ? q.n > 80 ? el('p', {}, 'The newest 80 of ' + q.n + '.') : null : el('p', {}, 'Nothing here yet.'),
+    ...q.entries.slice(-80).reverse().map((e) => el('div', { class: 'qrow' },
       el('div', {}, e.worker || !archStack ? el('span', { class: 'key' }, e.id) : el('a', { class: 'key', href: '/arch/#stack=' + encodeURIComponent(archStack.id) + '&line=' + encodeURIComponent(e.id.split('#')[0]), title: 'To this line in Arch' }, e.id), ' ', el('small', {}, [e.status, e.by, e.at ? e.at + ' UTC' : ''].filter(Boolean).join(' · '))),
       el('div', {}, e.text), e.more ? el('small', {}, e.more) : null,
       e.worker ? el('button', { type: 'button', onclick: () => { const w = workers().find((x) => x.worker === e.worker); if (w) openWorker(w); } }, 'Open its window') : null)),
@@ -652,9 +658,9 @@ function draw() {
   ].filter(Boolean));
   const q = lined();
   $('#tools').replaceChildren(...SIGNALS.map(([key, label, k]) => {
-    const got = signalOf(key, q, builtLogs(), seenOf());
-    return got && el('button', { type: 'button', 'data-key': k, class: got[1] ? 'new' : '', title: (got[2] === 'docs' ? (got[1] ? 'new since you opened it · ' : '') + 'the log of ' + projectName() + ', on your PC' : (got[1] ? got[1] + ' you have not seen · ' : '') + 'of ' + projectName()), onclick: () => openSignal(key) }, label, el('b', {}, String(got[0])));
-  }).filter(Boolean));
+    const got = signalOf(key, q, builtLogs(), seenOf()), none = got[0] === null;
+    return el('button', { type: 'button', 'data-key': k, class: got[1] ? 'new' : got[0] ? '' : 'none', title: (none ? 'not counted yet · ' : got[1] ? (got[2] === 'docs' ? 'new since you opened it · ' : got[1] + ' you have not seen · ') : '') + (got[2] === 'docs' ? 'the log of ' + projectName() + ', on your PC' : 'of ' + projectName()), onclick: () => openSignal(key) }, label, el('b', {}, none ? '–' : String(got[0])));
+  }));
   $('#agents').replaceChildren(...[...own.sort((a, b) => at_(a) - at_(b) || a.worker.localeCompare(b.worker)).map((w) =>
     el('button', { type: 'button', class: w.role + ' ' + w.state, title: (w.state === 'off' ? 'Start ' : 'Open the window of ') + w.worker + ' (' + [w.login, w.role].filter(Boolean).join(', ') + ')', onclick: () => openWorker(w) }, el('span', { class: 'light' }), w.worker, el('small', {}, doing(w)))),
     own.length ? null : el('small', {}, !on ? 'The workers show here when your PC is connected.' : archStack && !logins ? 'The workers of a stack show to its owner, signed in to Arch.' : 'No worker is signed in to this stack on your PC.'),

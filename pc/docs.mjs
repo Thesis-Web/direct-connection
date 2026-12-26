@@ -228,9 +228,10 @@ const ciWord = (note) => {
   const lines = String(note).split("\n").map((l) => l.trim()).filter(Boolean);
   return (lines.findLast((l) => /\b(passed|failed|failure|success)\b/i.test(l)) ?? lines.at(-1) ?? "").slice(0, 120);
 };
-// "[P1 · 2026-12-23 10:00:00 UTC · r12 · name · level] WHAT: ... · WHY: ..."
+// "[E4.6.1#1 · 2026-12-23 10:00:00 UTC · r12 · name · level] WHAT: ... · WHY: ...": Arch numbers an entry by its line
+// (E4.6.1#1, L160#1), an older stack by a word (P1); "(closed) " may stand before it.
 const provOf = (id, text) =>
-  String(text ?? "").split("\n").map((t) => /^\[(\w+) · (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) UTC · r(\d+) · ([^·\]]+?) · ([^\]]+)\] (.*)$/.exec(t)).filter(Boolean)
+  String(text ?? "").split("\n").map((t) => /^(?:\(\w+\) )?\[([^\s·\]]+) · (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) UTC · r(\d+) · ([^·\]]+?) · ([^\]]+)\] (.*)$/.exec(t)).filter(Boolean)
     .map(([, n, at, rev, name, level, body]) => ({ lines: [id], at: iso(at), who: `${name} · ${level}`, what: `${n} · r${rev} · ${body}` }));
 const VERDICT = /^Verdict (\S+) · (\w+)(?: (\d+)\/(\d+))?/;
 
@@ -303,7 +304,8 @@ export function logsOf({ sheets = [], ledger = [], arch = null, commits = [], co
     log("revisions", "Spec revisions", `Arch${arch ? ` · ${arch.stack}` : ""}: every version of the stack and what it changed`, (arch?.revs ?? []).map((v) => ({ lines: linesIn(v.action), at: iso(v.stamp), who: v.author, what: `r${v.rev} · ${v.action ?? ""}` })), arch ? "This login cannot read Arch's history." : noArch),
     log("commits", "Commits", "the repo's git", commits.map((c) => ({ lines: linesIn(c.subject), at: c.at, who: c.who, what: `${c.commit.slice(0, 7)} · ${c.subject}` })), noRepo ? noRepo.trim() : "No commit in the checkout of this stack's repository."),
   ];
-  return { now, runs, logs, link: arch?.link ?? "", stack: arch ? { ...(arch.id ? { id: arch.id } : {}), name: arch.stack, rev: arch.rev ?? null, link: arch.link ?? "" } : null };
+  // `judgements`: every verdict given, counted only where the stack's history was handed (the standing ones are not all).
+  return { now, runs, logs, ...(arch?.revs ? { judgements: [verdicts.length, verdicts.reduce((m, v) => (String(v.at ?? "") > m ? v.at : m), "")] } : {}), link: arch?.link ?? "", stack: arch ? { ...(arch.id ? { id: arch.id } : {}), name: arch.stack, rev: arch.rev ?? null, link: arch.link ?? "" } : null };
 }
 
 // What the PC's tick carries of a stack's own logs (owner 12-24: "diff , contra, drift are my logs that are normally part
@@ -314,5 +316,7 @@ export function countsOf(docs) {
     const rows = docs.logs.find((l) => l.key === key)?.rows ?? [];
     if (rows.length) out[key] = [rows.length, rows.reduce((m, r) => (String(r.at ?? "") > m ? r.at : m), "")];
   }
+  // Judgements (BOT WORDS 12-26): each verdict the judge gave, 0 included once the stack's history is here.
+  if (docs.judgements) out.judgements = docs.judgements;
   return out;
 }

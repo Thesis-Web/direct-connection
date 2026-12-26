@@ -1199,7 +1199,8 @@ function countLogs() {
   for (const id of loadedStacks.keys()) {
     try {
       const { handed, dir } = whereOf(id);
-      out[id] = countsOf(logsOf({ contra: dir ? readRepo(dir, {}, true).contra : [], said: handed?.said ?? null, checkout: dir ? basename(dir) : "" }));
+      // the stack's history, when the Helm handed it, for the count of the judgements; nothing else of Arch is counted here
+      out[id] = countsOf(logsOf({ contra: dir ? readRepo(dir, {}, true).contra : [], said: handed?.said ?? null, arch: handed?.arch?.revs ? { rows: [], revs: handed.arch.revs, stack: handed.stack.title } : null, checkout: dir ? basename(dir) : "" }));
     } catch {
       out[id] = {};
     }
