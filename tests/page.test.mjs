@@ -73,7 +73,8 @@ test("every key is shown on its button, or in the list of keys", () => {
   for (const key of ["S", "X", "⇧X", "?", "W", "H"]) assert.ok(page.includes(`'data-key': '${key}'`) || page.includes(`data-key="${key}"`), key);
   for (const tab of ["Alt<br>⇧A", "Alt<br>⇧G", "<kbd>M</kbd>"]) assert.ok(page.includes(tab), tab);
   const signals = [...script.matchAll(/\['(\w+)', '(\w+)', '([A-Z])'\]/g)];
-  assert.deepEqual(signals.map(([, key]) => key), ["friction", "diff", "contra", "drift", "judgements", "verdicts", "requests", "questions"]);
+  // Mended 12-26 about 01:35 CST: Provenance is a signal too, on the key O (owner 12-26: "keels page has no providense on it at all").
+  assert.deepEqual(signals.map(([, key]) => key), ["friction", "diff", "contra", "drift", "judgements", "verdicts", "provenance", "requests", "questions"]);
   const letters = signals.map(([, , , letter]) => letter);
   assert.equal(new Set([...letters, "S", "X", "W", "H", "M", "J", "K"]).size, letters.length + 7, "two things on one key");
   assert.match(page, /\[data-key\]::after \{ content: attr\(data-key\)/);
