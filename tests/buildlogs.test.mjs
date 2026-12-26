@@ -55,6 +55,19 @@ test("the counts the PC's tick carries of a stack's own logs: how many entries a
   assert.deepEqual(docsLib.countsOf(docsLib.logsOf({ checkout: "" })), {});
 });
 
+// BOT WORDS 12-26 (the web builder seat outside tmux; Judgements was shown on no stack since 12-25, B98, on his 12-26
+// words that no button is taken away): a judgement is each verdict the judge gave, which Arch keeps in the stack's
+// versions (the docs' log "Verdicts: every verdict, from its versions"); Verdicts on the page are the standing ones. The
+// PC can count them only for a stack whose history was handed to it, and says so by sending the count, 0 included.
+test("the tick carries how many judgements a stack holds once its history was handed: every verdict given, 0 included", () => {
+  const rev = (n, action, stamp) => ({ rev: n, action, stamp, author: "Some-judge" });
+  const arch = { stack: "Any", rows: [], revs: [rev(3, "Verdict E1.1 · progress 2/3", "2027-01-15 08:00:00"), rev(4, "Line E1.1 changed", "2027-01-15 08:30:00"), rev(5, "Verdict E1.1 · pass 3/3", "2027-01-15 09:00:00")] };
+  assert.deepEqual(docsLib.countsOf(docsLib.logsOf({ arch, checkout: "" })), { judgements: [2, "2027-01-15T09:00:00.000Z"] });
+  assert.deepEqual(docsLib.countsOf(docsLib.logsOf({ arch: { stack: "Any", rows: [], revs: [] }, checkout: "" })), { judgements: [0, ""] });
+  // the standing verdicts alone (no history handed) are not the judgements: nothing is sent
+  assert.deepEqual(docsLib.countsOf(docsLib.logsOf({ arch: { stack: "Any", rows: [{ id: "E1.1", verdict: { v: "pass", stamp: "2027-01-15 09:00:00", by: "j", rev: 5 } }] }, checkout: "" })), {});
+});
+
 test("the docs window opens at one log when its address names it (#log=), and keeps the stack", () => {
   assert.match(window_, /get\('log'\)/);
   assert.match(window_, /one = /);
@@ -73,23 +86,28 @@ test("Reviews are the lines of the loaded stack that Arch's own Review holds: a 
   assert.match(q.requests.entries.find((e) => e.id === "E3.1").text, /Missing pin/);
   assert.deepEqual(signalOf("requests", q, null, {}).slice(0, 1), [4]);
   assert.equal(signalOf("requests", q, null, {})[2], "arch");
-  // a stack whose lines Arch holds nothing on shows no Reviews; one not read yet shows none either
-  assert.equal(signalOf("requests", queues([row("L1"), row("R1.1")], [], {}), null, {}), null);
-  assert.equal(signalOf("requests", queues(null, [], {}), null, {}), null);
+  // MENDED 12-26 about 01:25 CST (owner 12-26: no button is taken away because a build holds nothing of its kind; the
+  // whole reason stands in tests/queues.test.mjs): a stack whose lines Arch holds nothing on shows Reviews 0; one not
+  // read yet shows the button with no number
+  assert.deepEqual(signalOf("requests", queues([row("L1"), row("R1.1")], [], {}), null, {}), [0, 0, "arch"]);
+  assert.deepEqual(signalOf("requests", queues(null, [], {}), null, {}), [null, 0, "arch"]);
 });
 
-test("Diff, Contra and Drift are the loaded stack's own logs as its PC counts them: shown when the log holds an entry, new when one came since it was opened", () => {
+// MENDED 12-26 about 01:25 CST: the name and the last five lines held "shown when the log holds an entry", "no button",
+// "nothing stands behind Judgements on any stack". Owner 12-26 (whole in tests/queues.test.mjs): the buttons stay on
+// every stack. What stands: the counts are the loaded stack's own as its PC counts them, new when one came since.
+test("Diff, Contra and Drift are the loaded stack's own logs as its PC counts them: always shown, 0 when it counted none, new when one came since it was opened", () => {
   const q = queues([], [], {});
   const logs = { diff: [36, "2027-01-15"], contra: [2, "2027-01-14"] };
   assert.deepEqual(signalOf("diff", q, logs, {}), [36, 1, "docs"]);
   assert.deepEqual(signalOf("diff", q, logs, { diff: "2027-01-15" }), [36, 0, "docs"]);
   assert.deepEqual(signalOf("contra", q, logs, { contra: "2027-01-13" }), [2, 1, "docs"]);
-  assert.equal(signalOf("drift", q, logs, {}), null);
-  // the PC counted nothing for this stack (no checkout, no log, or another stack is loaded): no button
-  for (const key of ["diff", "contra", "drift"]) assert.equal(signalOf(key, q, null, {}), null, key);
-  for (const key of ["diff", "contra", "drift"]) assert.equal(signalOf(key, q, {}, {}), null, key);
-  // nothing stands behind Judgements on any stack
-  assert.equal(signalOf("judgements", q, logs, {}), null);
+  assert.deepEqual(signalOf("drift", q, logs, {}), [0, 0, "docs"]);
+  // the PC counted the stack and holds none: 0; it has not counted it (not running, or the stack not told yet): no number
+  for (const key of ["diff", "contra", "drift"]) assert.deepEqual(signalOf(key, q, {}, {}), [0, 0, "docs"], key);
+  for (const key of ["diff", "contra", "drift"]) assert.deepEqual(signalOf(key, q, null, {}), [null, 0, "docs"], key);
+  // Judgements: the number only when the PC holds the stack's history
+  assert.deepEqual(signalOf("judgements", q, logs, {}), [null, 0, "docs"]);
 });
 
 test("the page reads the counts of the loaded stack alone from the tick, opens the PC's docs at the log, and reads no signal of an older config", () => {

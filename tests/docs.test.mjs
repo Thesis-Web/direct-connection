@@ -342,3 +342,17 @@ test("a log opens alone and comes back to the list; Save a copy and Print; the A
   assert.match(html, /Audit was not run/);
   assert.match(html, /Choose a run: the Audit pack is of one run/);
 });
+
+// FOUND 12-26 about 01:00 CST on the owner's PC: the Provenance log of Market Intelligence Engine read "No provenance
+// entry in Arch" while Arch answered 637 entries. The reader took an entry's number for one word ("P1"); Arch numbers an
+// entry by its line: "E4.6.1#1", "L160#1", "R1.1#1". OWNER WORDS 12-26: "I see providense, contra, verdicts... I mean is
+// this not pulses????"
+test("the Provenance log reads Arch's entries by their real numbers: a line's ID, #, the entry's number", () => {
+  const prov = "[E4.6.1#1 · 2026-12-24 22:23:46 UTC · r477 · Some-arch · Arch] WHAT: a ruling was written · WHY: the audit asked\n[E4.6.1#2 · 2026-12-25 01:00:19 UTC · r990 · Some-judge · Judge] WHAT: try 2 · WHY: seen";
+  const rows = [{ id: "E4.6.1", prov }, { id: "L160", prov: "[L160#1 · 2026-12-20 05:37:01 UTC · r151 · Some-audit · Audit] WHAT: a test · WHY: asked" }, { id: "R1.1", prov: "(closed) [R1.1#1 · 2026-12-20 04:57:16 UTC · r120 · Some-audit · Audit] WHAT: audit of r99 · WHY: proven" }];
+  const log = logsOf({ arch: { stack: "Any", rows }, checkout: "" }).logs.find((l) => l.key === "provenance");
+  assert.equal(log.rows.length, 4);
+  assert.deepEqual(log.rows.map((r) => [r.lines[0], r.who]), [["R1.1", "Some-audit · Audit"], ["L160", "Some-audit · Audit"], ["E4.6.1", "Some-arch · Arch"], ["E4.6.1", "Some-judge · Judge"]]);
+  assert.match(log.rows[3].what, /^E4\.6\.1#2 · r990 · WHAT: try 2/);
+  assert.equal(log.none, "");
+});

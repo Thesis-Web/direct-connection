@@ -29,11 +29,19 @@ test("126 friction reports that wait are 126, whatever the stack and however the
   assert.equal(q.friction.n, 126);
   assert.equal(q.friction.entries.length, 126);
   assert.equal(q.friction.entries[0].id, "E1.1#F1");
+  assert.equal(q.friction.waits, 126);
 });
 
-test("a friction report that is superseded, archived or historical waits on nobody and is not counted", () => {
+// MENDED 12-26 about 01:20 CST (the web builder seat outside tmux): this test held "a friction report that is superseded,
+// archived or historical ... is not counted", so the button said 4 on a stack whose Friction log in the docs says 9.
+// OWNER WORDS 12-26 about 01:05 CST: "according to helm docs friction there are 9 frictions. ????? ... doing half assed
+// job again". BOT WORDS: the button's number is the log's number, every report of the stack as the docs count them;
+// how many of them wait (current or proposed) is kept beside it and each entry carries its status.
+test("every friction report of the stack is counted, as its log in the docs counts them; the ones that wait are told apart", () => {
   const q = queues([{ id: "E2.1", fric: [fric(1, "superseded"), fric(2, "archived"), fric(3, "historical"), fric(4, "current"), fric(5, "proposed")] }], [], {});
-  assert.deepEqual(q.friction.entries.map((e) => e.id), ["E2.1#F4", "E2.1#F5"]);
+  assert.equal(q.friction.n, 5);
+  assert.equal(q.friction.waits, 2);
+  assert.deepEqual(q.friction.entries.map((e) => [e.id, e.status]), [["E2.1#F1", "superseded"], ["E2.1#F2", "archived"], ["E2.1#F3", "historical"], ["E2.1#F4", "current"], ["E2.1#F5", "proposed"]]);
 });
 
 test("the questions are every one that waits: each worker of the stack waiting for an answer and each disputed verdict", () => {
@@ -69,20 +77,58 @@ test("a stack with no rows read yet (not signed in to Arch, or no Arch stack) ha
   assert.equal(q.questions.n, 1);
 });
 
-// MENDED 12-25 about 12:02 CST (web builder 1): this test held "the PC's own logs stay on the one build its older config
-// names" (signalOf(key, q, pc) answering [n, new, 'pc']). That was the bot's stopgap of 12-24; the owner's words of 12-24
-// 23:00 and 12-25 11:07 end it ("both keel and helm were hard coded just for keel"): no signal is read from the files of
-// one build's config any more. What stands behind each is in tests/buildlogs.test.mjs.
-test("a signal with nothing behind it on the open stack is not shown; no count of an older config of the PC stands in for one", () => {
+// MENDED 12-26 about 01:20 CST (the web builder seat outside tmux): this test held "a signal with nothing behind it on
+// the open stack is not shown" (web builder 1, 12-25: a button only when an entry stood behind it, and Judgements on no
+// stack). OWNER WORDS 12-26 about 01:05 CST: "when you 'fixed' the buttons you fixed them by deleting most of them.. and
+// simply said there isn't logs for this ... the fucking buttons should have never been 'fixed' or deleted from keel page
+// (software) just because a fucking active build doesn't have those logs.... because the next fucking active build might
+// have those fucking logs in it"; "keels page has no providense on it at all". So: every signal has its button on every
+// stack, with its number, also when the number is 0. What still stands of the older test: no count of an older config
+// of the PC stands in for one. BOT WORDS: where nothing can be counted yet (no record read from Arch, or the PC has not
+// counted the stack) the number is null, shown as no number: a 0 there would be a false count.
+const EVERY = ["friction", "diff", "contra", "drift", "judgements", "verdicts", "provenance", "requests", "questions"];
+test("every signal has its button on every stack, also with nothing behind it; none is hidden", () => {
   const q = queues([{ id: "E1.1", pins: [{ id: "L1" }], fric: [fric(1, "current")] }], [], { friction: "2026-12-24 10:00:00" });
-  for (const key of ["diff", "contra", "drift", "judgements", "requests"]) assert.equal(signalOf(key, q, null, {}), null, key);
-  assert.deepEqual(signalOf("friction", q, null, {}).slice(0, 2), [1, 0]);
-  assert.equal(signalOf("friction", q, null, {})[2], "arch");
-  assert.equal(signalOf("questions", q, null, {})[2], "arch");
-  // the counts an older PC half still sends of its config's files ([n, new] a key) are nothing here
-  assert.equal(signalOf("judgements", q, { judgements: [323, 0] }, {}), null);
+  for (const key of EVERY) assert.ok(Array.isArray(signalOf(key, q, {}, {})), key);
+  for (const key of EVERY) assert.ok(Array.isArray(signalOf(key, q, null, {})), key + " with no PC");
+  assert.match(page, new RegExp("const SIGNALS = \\[" + EVERY.map((k) => `\\['${k}', '[A-Z][a-z]+', '[A-Z]'\\]`).join(", ") + "\\];"));
+  // the PC counted this stack and holds none of these logs: 0, and the log on the PC is where it opens
+  for (const key of ["diff", "contra", "drift"]) assert.deepEqual(signalOf(key, q, {}, {}), [0, 0, "docs"], key);
+  assert.deepEqual(signalOf("requests", q, {}, {}), [0, 0, "arch"]);
+  assert.deepEqual(signalOf("verdicts", q, {}, {}), [0, 0, "arch"]);
+  assert.deepEqual(signalOf("provenance", q, {}, {}), [0, 0, "arch"]);
+  // nothing counted yet: no number, never a false 0
+  for (const key of ["diff", "contra", "drift", "judgements"]) assert.deepEqual(signalOf(key, q, null, {}), [null, 0, "docs"], key);
+  assert.deepEqual(signalOf("judgements", q, {}, {}), [null, 0, "docs"]);
+  for (const key of ["friction", "verdicts", "provenance", "requests"]) assert.deepEqual(signalOf(key, queues(null, [], {}), {}, {}), [null, 0, "arch"], key);
+  // what the PC counted of the loaded stack
+  assert.deepEqual(signalOf("diff", q, { diff: [36, "2026-12-25"] }, {}), [36, 1, "docs"]);
+  assert.deepEqual(signalOf("diff", q, { diff: [36, "2026-12-25"] }, { diff: "2026-12-25" }), [36, 0, "docs"]);
+  assert.deepEqual(signalOf("judgements", q, { judgements: [955, "2026-12-26T06:18:31.000Z"] }, {}), [955, 1, "docs"]);
+  // Arch's own records are counted from Arch alone, whatever a PC sends under their names
   assert.equal(signalOf("friction", q, { friction: [209, 3] }, {})[0], 1);
+  assert.equal(signalOf("friction", q, null, {})[2], "arch");
   assert.equal(signalOf("questions", queues([], [asking("a"), asking("b")], {}), null, {})[0], 2);
+});
+
+test("the bar draws a button for every signal and drops none; a press never answers that nothing is kept", () => {
+  const draw = page.slice(page.indexOf("$('#tools').replaceChildren("), page.indexOf("$('#agents').replaceChildren("));
+  assert.doesNotMatch(draw, /got && el\(|filter\(Boolean\)/);
+  assert.doesNotMatch(page, /Nothing of this kind is kept/);
+});
+
+// OWNER WORDS 12-26 about 01:05 CST: "keels page has no providense on it at all.... ?????". The entries are the loaded
+// stack's own, as Arch answers the visitor's sign-in (each "[<line>#<n> · <time> UTC · r<rev> · <login> · <level>] ...").
+test("provenance is a signal of the open stack: every entry on its lines, by its number in Arch", () => {
+  const prov = "[E4.6.1#1 · 2026-12-24 22:23:46 UTC · r477 · Some-arch · Arch] WHAT: a ruling was written · WHY: the audit asked\n[E4.6.1#2 · 2026-12-25 01:00:19 UTC · r990 · Some-judge · Judge] WHAT: try 2 · WHY: seen";
+  const q = queues([{ id: "E4.6.1", prov }, { id: "L160", prov: "[L160#1 · 2026-12-20 05:37:01 UTC · r151 · Some-audit · Audit] WHAT: a test · WHY: asked" }, { id: "E1.1" }], [], { provenance: "2026-12-24 23:00:00" });
+  assert.equal(q.provenance.n, 3);
+  assert.equal(q.provenance.fresh, 1);
+  assert.deepEqual(q.provenance.entries.map((e) => e.id), ["L160#1", "E4.6.1#1", "E4.6.1#2"]);
+  assert.deepEqual([q.provenance.entries[2].at, q.provenance.entries[2].rev, q.provenance.entries[2].by], ["2026-12-25 01:00:19", 990, "Some-judge · Judge"]);
+  assert.match(q.provenance.entries[2].text, /^WHAT: try 2/);
+  assert.deepEqual(signalOf("provenance", q, null, { provenance: "2026-12-24 23:00:00" }), [3, 1, "arch"]);
+  assert.equal(queues(null, [], {}).provenance, null);
 });
 
 test("the page asks Arch for the open stack's own records, and names no build, file or folder for a signal", () => {

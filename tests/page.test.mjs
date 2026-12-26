@@ -16,7 +16,7 @@ const script = page.slice(page.indexOf("<script>"));
 // MISS"), 83 kB on 12-24 about 22:50 (the signal buttons are the queues of the open stack, read from Arch, and a queue is
 // read in a card: his words of 22:11 and 22:14, "126 frictions I need to review ... any build that gets loaded up"). The
 // page holds no unused code; it stays one file, nothing fetched.
-test("the page is light: one file, under 91 kB, nothing fetched from elsewhere", () => {
+test("the page is light: one file, under 93 kB, nothing fetched from elsewhere", () => {
   // 85 kB on 12-24 about 23:05: the bar counts for the loaded stack and the verdicts are a log on the page (his 23:00 words).
   // 88 kB on 12-25 about 12:05 (BOT WORDS): Reviews, the loaded stack's own build logs and the stack told to the site
   // (his words 12-24 23:00 "diff , contra, drift are my logs ... reviews", 12-25 11:07 "the site should switch the data").
@@ -24,7 +24,9 @@ test("the page is light: one file, under 91 kB, nothing fetched from elsewhere",
   // not tied to (his words 12-24 23:00: "the whole ... Keel app is for the active build ... signins").
   // 91 kB on 12-25 12:53 (BOT WORDS): the not-running workers of the open stack and their tokens (his words 12-25 11:07:
   // "if I changed to Keel, or malbolge the helm and keel data served would be the data for those buildsstacks").
-  assert.ok(Buffer.byteLength(page) < 91_000);
+  // 93 kB on 12-26 about 01:20 (BOT WORDS): every signal keeps its button on every stack, and Provenance is one of them
+  // (his words 12-26: "the fucking buttons should have never been 'fixed' or deleted"; "keels page has no providense").
+  assert.ok(Buffer.byteLength(page) < 93_000);
   assert.doesNotMatch(page, /<script[^>]+src=|<link[^>]+href=|@import|https?:\/\/(?!localhost|github\.com)/);
 });
 
